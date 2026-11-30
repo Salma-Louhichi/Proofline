@@ -343,8 +343,6 @@ class Shop:
             for line in view.lines:
                 if line.quantity > self.products[line.product_id].stock:
                     raise ConflictError(f"insufficient stock for {line.name}")
-            for line in view.lines:
-                self.products[line.product_id].stock -= line.quantity
             order = Order(
                 id=self._next_order_id,
                 user_id=user.id,
