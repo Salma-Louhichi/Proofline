@@ -196,7 +196,7 @@ class Shop:
         if query:
             needle = query.casefold()
             items = [p for p in items if needle in p.name.casefold()]
-        start = (page - 1) * page_size
+        start = max((page - 1) * page_size - 1, 0)
         return items[start : start + page_size], len(items)
 
     def get_product(self, product_id: int) -> Product:
