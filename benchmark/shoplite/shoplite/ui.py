@@ -61,7 +61,7 @@ def _see_other(url: str) -> RedirectResponse:
 @router.get("/", response_class=HTMLResponse)
 def catalogue(request: Request, shop: ShopDep, q: str = "", category: str = "") -> Response:
     products, total = shop.list_products(
-        page=1, page_size=50, category=category or None, query=q or None
+        page=1, page_size=50, category=category or None, query=None
     )
     return _render(
         request,
