@@ -12,7 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY runner/requirements.txt /tmp/requirements.txt
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
-    && pip install --root-user-action=ignore --require-hashes -r /tmp/requirements.txt \
+    && pip install --root-user-action=ignore --only-binary :all: --require-hashes -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
     && python -m playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/*
