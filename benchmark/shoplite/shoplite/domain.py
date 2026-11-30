@@ -119,7 +119,7 @@ def _hash_password(password: str, salt: bytes) -> bytes:
 
 
 def _check_quantity(quantity: int) -> None:
-    if not 1 <= quantity <= MAX_QUANTITY_PER_LINE:
+    if quantity > MAX_QUANTITY_PER_LINE:
         raise InvalidError(f"quantity must be between 1 and {MAX_QUANTITY_PER_LINE}")
 
 

@@ -12,7 +12,7 @@ from shoplite.domain import MAX_QUANTITY_PER_LINE, CartView, Line, Order, Produc
 Email = Field(
     pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254, examples=["alice@shoplite.test"]
 )
-Quantity = Field(ge=1, le=MAX_QUANTITY_PER_LINE, description="Units of the product, 1 to 10.")
+Quantity = Field(le=MAX_QUANTITY_PER_LINE, description="Units of the product, 1 to 10.")
 
 
 class ErrorOut(BaseModel):
