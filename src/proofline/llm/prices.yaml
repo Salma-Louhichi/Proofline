@@ -1,0 +1,12 @@
+# USD per 1 million tokens. Unknown models are refused (budgets fail closed).
+# Names are matched exactly, then by longest prefix, so dated model versions and
+# Azure deployments named after the model resolve to the same row.
+checked_on: "2026-11-30"
+source: >-
+  Azure OpenAI / OpenAI public price pages (Global Standard deployments).
+  Re-check before each benchmark run; docs/cost-assessment.md records the values used.
+models:
+  # Placeholder rows are replaced with the deployed model's real prices when the
+  # Azure deployment is created (see docs/runbook.md). Local models are free.
+  fake: { input: 0.0, output: 0.0 }
+  ollama/: { input: 0.0, output: 0.0 }

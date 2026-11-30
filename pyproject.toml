@@ -15,6 +15,7 @@ classifiers = [
 dependencies = [
     "defusedxml>=0.7.1",
     "httpx>=0.28",
+    "openai>=1.60",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "pyyaml>=6.0.2",
@@ -71,6 +72,7 @@ ignore = [
     "S101",  # assert is how pytest works
     "S603",  # subprocess calls are deliberate (docker, git) and use argument lists
     "S607",
+    "ASYNC240",  # small local file operations in async code are fine here
     "N818",  # *Violation reads better than *ViolationError for policy refusals
 ]
 
