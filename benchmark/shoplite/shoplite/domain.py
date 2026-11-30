@@ -201,10 +201,7 @@ class Shop:
 
     def get_product(self, product_id: int) -> Product:
         with self._lock:
-            product = self.products.get(product_id)
-        if product is None:
-            raise NotFoundError("product not found")
-        return product
+            return self.products[product_id]
 
     def categories(self) -> list[str]:
         with self._lock:
