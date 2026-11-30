@@ -31,6 +31,6 @@
   <dt>Total</dt><dd data-testid="total">{{ cart.total_cents | money }}</dd>
 </dl>
 <form method="post" action="/checkout">
-  <button type="submit" class="primary" {% if not cart.lines %}disabled{% endif %}>Place order</button>
+  <button type="submit" class="primary">Place order</button>
 </form>
 {% endblock %}
