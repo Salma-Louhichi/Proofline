@@ -1,0 +1,95 @@
+"""Registered test targets.
+
+Proofline only tests applications that are registered with an owner and a base
+URL. Targets that are not explicitly marked ``test_env: true`` are treated as
+read-only: the sandbox refuses every request except GET, HEAD and OPTIONS.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+
+from proofline.guardrails import PolicyViolation
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+class UnknownTargetError(PolicyViolation):
+    pass
+
+
+class Target(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(description="Slug used on the command line, e.g. 'shoplite'.")
+    owner: str = Field(min_length=1, description="Who is accountable for this environment.")
+    base_url: HttpUrl
+    test_env: bool = Field(
+        default=False,
+        description="True only for disposable environments where writes and deletes are safe.",
+    )
+    description: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _slug(cls, value: str) -> str:
+        if not _NAME.match(value):
+            raise ValueError("name must be a lowercase slug (a-z, 0-9, '-')")
+        return value
+
+    @property
+    def host(self) -> str:
+        assert self.base_url.host is not None  # HttpUrl always has a host
+        return self.base_url.host
+
+    @property
+    def port(self) -> int:
+        assert self.base_url.port is not None  # HttpUrl fills in the default port
+        return self.base_url.port
+
+    @property
+    def allowlist(self) -> str:
+        """Value for PROOFLINE_ALLOWED_HOSTS: this target's host and port only."""
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{host}:{self.port}"
+
+    @property
+    def url(self) -> str:
+        return str(self.base_url).rstrip("/")
+
+    def check_method(self, method: str) -> None:
+        if not self.test_env and method.upper() not in SAFE_METHODS:
+            raise PolicyViolation(
+                f"{method.upper()} refused: target '{self.name}' is not marked test_env: true"
+            )
+
+
+class TargetRegistry(BaseModel):
+    targets: list[Target] = Field(default_factory=list)
+
+    @field_validator("targets")
+    @classmethod
+    def _unique(cls, targets: list[Target]) -> list[Target]:
+        names = [t.name for t in targets]
+        duplicates = sorted({n for n in names if names.count(n) > 1})
+        if duplicates:
+            raise ValueError(f"duplicate target names: {', '.join(duplicates)}")
+        return targets
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return cls.model_validate(data)
+
+    def get(self, name: str) -> Target:
+        for target in self.targets:
+            if target.name == name:
+                return target
+        known = ", ".join(t.name for t in self.targets) or "none"
+        raise UnknownTargetError(f"target '{name}' is not registered (registered: {known})")

@@ -1,0 +1,13 @@
+# ShopLite is installed and tested on its own (inside its container and when
+# Proofline checks seeded bugs), so it carries its own pytest settings.
+[project]
+name = "shoplite"
+version = "1.0.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+addopts = ["-q", "-p", "no:cacheprovider"]
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore:Using .httpx. with .starlette.testclient. is deprecated"]

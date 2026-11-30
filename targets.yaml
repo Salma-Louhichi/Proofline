@@ -1,0 +1,8 @@
+# Applications Proofline is allowed to test. Anything not listed is refused.
+# Targets without `test_env: true` are read-only (GET, HEAD and OPTIONS only).
+targets:
+  - name: shoplite
+    owner: Salma Louhichi
+    base_url: http://shoplite:8000
+    test_env: true
+    description: ShopLite benchmark app on the internal sandbox network (docker compose).

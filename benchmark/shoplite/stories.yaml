@@ -1,0 +1,149 @@
+# ShopLite user stories. This file (plus openapi.json) is what Proofline's agents
+# receive about the app; they never see ShopLite's source code or bugs.yaml.
+app: ShopLite
+test_data:
+  users:
+    - { email: admin@shoplite.test, password: admin-pass-123, role: admin }
+    - { email: alice@shoplite.test, password: alice-pass-123, role: customer }
+    - { email: bob@shoplite.test, password: bob-pass-123, role: customer }
+  discount_codes:
+    - { code: SAVE10, percent: 10 }
+  reset: POST /api/test/reset restores the seed data (test environments only).
+  notes: >-
+    The seed catalogue has 12 products in 3 categories (books, kitchen, games).
+    Money amounts are integer cents.
+
+stories:
+  - id: US-01
+    title: Register an account
+    story: As a visitor, I want to create an account so that I can buy products.
+    acceptance_criteria:
+      - id: AC-01.1
+        text: Registering with a new email and a password of at least 8 characters creates a customer account (201) and returns the email in lower case.
+      - id: AC-01.2
+        text: Registering an email that already exists, in any letter case, is rejected with 409.
+      - id: AC-01.3
+        text: A password shorter than 8 characters is rejected with 422.
+
+  - id: US-02
+    title: Log in
+    story: As a customer, I want to log in so that I can use my cart and orders.
+    acceptance_criteria:
+      - id: AC-02.1
+        text: Valid credentials return a bearer token that identifies the user on GET /api/auth/me.
+      - id: AC-02.2
+        text: A wrong password returns 401 with the message "invalid credentials" and no token.
+      - id: AC-02.3
+        text: Requests to protected endpoints without a valid token return 401.
+      - id: AC-02.4
+        text: In the web UI, a failed login shows "Invalid email or password." and keeps the user on the login page.
+
+  - id: US-03
+    title: Browse the catalogue
+    story: As a visitor, I want to browse products page by page and by category.
+    acceptance_criteria:
+      - id: AC-03.1
+        text: Products are listed in id order with page and page_size (default 10, maximum 50); total counts all matching products.
+      - id: AC-03.2
+        text: Filtering by category returns only that category; the match is case-insensitive.
+      - id: AC-03.3
+        text: A page_size above 50 or a page below 1 is rejected with 422.
+
+  - id: US-04
+    title: View product details
+    story: As a visitor, I want to see a product's details, price and stock.
+    acceptance_criteria:
+      - id: AC-04.1
+        text: GET /api/products/{id} returns the product's name, description, category, price_cents and stock.
+      - id: AC-04.2
+        text: An unknown product id returns 404 with the message "product not found", in the API and as a "Product not found." page in the UI.
+
+  - id: US-05
+    title: Search products
+    story: As a visitor, I want to search products by name.
+    acceptance_criteria:
+      - id: AC-05.1
+        text: The q parameter matches any part of the product name, ignoring letter case.
+      - id: AC-05.2
+        text: A search with no match returns an empty list and total 0 (the UI shows "No products match your search.").
+
+  - id: US-06
+    title: Add products to the cart
+    story: As a customer, I want to add products to my cart.
+    acceptance_criteria:
+      - id: AC-06.1
+        text: Adding a product returns the cart with the line's quantity and line total (unit price × quantity).
+      - id: AC-06.2
+        text: A quantity below 1 or above 10 is rejected with 422 and the cart is unchanged.
+      - id: AC-06.3
+        text: Adding a product already in the cart increases its quantity; more than 10 units of one product, or more than the stock, is rejected with 409.
+      - id: AC-06.4
+        text: Each user has their own cart; anonymous users get 401 (the UI redirects them to the login page).
+
+  - id: US-07
+    title: Change or remove cart items
+    story: As a customer, I want to change quantities and remove items from my cart.
+    acceptance_criteria:
+      - id: AC-07.1
+        text: PATCH /api/cart/items/{product_id} sets the quantity (same 1–10 and stock rules).
+      - id: AC-07.2
+        text: DELETE /api/cart/items/{product_id} removes the line; removing a product that is not in the cart returns 404.
+
+  - id: US-08
+    title: Cart totals and discount codes
+    story: As a customer, I want to see correct totals and use a discount code.
+    acceptance_criteria:
+      - id: AC-08.1
+        text: The subtotal is the sum of all line totals (unit price × quantity).
+      - id: AC-08.2
+        text: The code SAVE10 (any letter case) takes 10% off the subtotal; the total is subtotal minus discount.
+      - id: AC-08.3
+        text: The discount is rounded half up to the nearest cent (10% of 1999 cents is 200 cents).
+      - id: AC-08.4
+        text: An unknown code is rejected with 422 "unknown discount code"; removing the code restores the full total.
+
+  - id: US-09
+    title: Check out
+    story: As a customer, I want to turn my cart into an order.
+    acceptance_criteria:
+      - id: AC-09.1
+        text: Checkout creates a pending order with the cart's lines and totals (201) and empties the cart, including the discount code.
+      - id: AC-09.2
+        text: Checkout with an empty cart is rejected with 409 "cart is empty" and no order is created.
+      - id: AC-09.3
+        text: Checkout reduces each product's stock by the ordered quantity; if stock is no longer sufficient it is rejected with 409.
+      - id: AC-09.4
+        text: The order's created_at is the current time in UTC.
+      - id: AC-09.5
+        text: In the UI, the "Place order" button is disabled while the cart is empty.
+
+  - id: US-10
+    title: Order history
+    story: As a customer, I want to see my past orders.
+    acceptance_criteria:
+      - id: AC-10.1
+        text: GET /api/orders lists only the current user's orders, newest first.
+      - id: AC-10.2
+        text: Reading another user's order by id returns 404.
+
+  - id: US-11
+    title: Cancel an order
+    story: As a customer, I want to cancel an order I no longer want.
+    acceptance_criteria:
+      - id: AC-11.1
+        text: Cancelling a pending order sets its status to cancelled and returns its items to stock.
+      - id: AC-11.2
+        text: Cancelling an order that is already cancelled is rejected with 409 and does not change stock.
+      - id: AC-11.3
+        text: Cancelling another user's order returns 404.
+
+  - id: US-12
+    title: Manage products (admin)
+    story: As an admin, I want to add products and change prices and stock.
+    acceptance_criteria:
+      - id: AC-12.1
+        text: An admin can create a product (201) and update its fields with PATCH; omitted fields are unchanged.
+      - id: AC-12.2
+        text: Customers get 403 and anonymous users get 401 on product creation and update; nothing is changed.
+      - id: AC-12.3
+        text: A price of 0 or less, or negative stock, is rejected with 422.

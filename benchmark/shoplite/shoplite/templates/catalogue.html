@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Catalogue{% endblock %}
+{% block content %}
+<h1>Catalogue</h1>
+<form method="get" action="/" class="filters" role="search">
+  <label for="q">Search products</label>
+  <input id="q" name="q" type="search" value="{{ q }}">
+  <label for="category">Category</label>
+  <select id="category" name="category">
+    <option value="">All categories</option>
+    {% for c in categories %}<option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+  </select>
+  <button type="submit">Search</button>
+</form>
+<p class="count">{{ total }} product{{ "" if total == 1 else "s" }}</p>
+<ul class="grid" aria-label="Products">
+  {% for p in products %}
+  <li class="card">
+    <h2><a href="/products/{{ p.id }}">{{ p.name }}</a></h2>
+    <p class="category">{{ p.category }}</p>
+    <p class="price">{{ p.price_cents | money }}</p>
+    <p class="stock">{% if p.stock > 0 %}{{ p.stock }} in stock{% else %}Out of stock{% endif %}</p>
+  </li>
+  {% else %}
+  <li>No products match your search.</li>
+  {% endfor %}
+</ul>
+{% endblock %}

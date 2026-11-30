@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block content %}
+<article class="product">
+  <h1>{{ product.name }}</h1>
+  <p class="category">{{ product.category }}</p>
+  <p>{{ product.description }}</p>
+  <p class="price">{{ product.price_cents | money }}</p>
+  <p class="stock">{% if product.stock > 0 %}{{ product.stock }} in stock{% else %}Out of stock{% endif %}</p>
+  <form method="post" action="/cart/add">
+    <input type="hidden" name="product_id" value="{{ product.id }}">
+    <label for="quantity">Quantity</label>
+    <input id="quantity" name="quantity" type="number" min="1" max="10" value="1">
+    <button type="submit" {% if product.stock == 0 %}disabled{% endif %}>Add to cart</button>
+  </form>
+</article>
+{% endblock %}

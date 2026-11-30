@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Cart{% endblock %}
+{% block content %}
+<h1>Your cart</h1>
+{% if cart.lines %}
+<table aria-label="Cart items">
+  <thead><tr><th scope="col">Product</th><th scope="col">Unit price</th><th scope="col">Quantity</th><th scope="col">Line total</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+  <tbody>
+  {% for line in cart.lines %}
+    <tr>
+      <td>{{ line.name }}</td>
+      <td>{{ line.unit_price_cents | money }}</td>
+      <td>{{ line.quantity }}</td>
+      <td>{{ line.line_total_cents | money }}</td>
+      <td><form method="post" action="/cart/items/{{ line.product_id }}/remove"><button type="submit" aria-label="Remove {{ line.name }}">Remove</button></form></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>Your cart is empty.</p>
+{% endif %}
+<form method="post" action="/cart/discount" class="inline-form">
+  <label for="code">Discount code</label>
+  <input id="code" name="code" type="text" value="{{ cart.discount_code or '' }}">
+  <button type="submit">Apply</button>
+</form>
+<dl class="totals">
+  <dt>Subtotal</dt><dd data-testid="subtotal">{{ cart.subtotal_cents | money }}</dd>
+  <dt>Discount{% if cart.discount_code %} ({{ cart.discount_code }}){% endif %}</dt><dd data-testid="discount">-{{ cart.discount_cents | money }}</dd>
+  <dt>Total</dt><dd data-testid="total">{{ cart.total_cents | money }}</dd>
+</dl>
+<form method="post" action="/checkout">
+  <button type="submit" class="primary" {% if not cart.lines %}disabled{% endif %}>Place order</button>
+</form>
+{% endblock %}

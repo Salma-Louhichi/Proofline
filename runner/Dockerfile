@@ -1,0 +1,28 @@
+# Sandboxed test runner. Built from the repository root:
+#   docker build -f runner/Dockerfile -t proofline-runner:dev .
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HOME=/tmp \
+    PYTHONPATH=/opt/proofline
+
+COPY runner/requirements.txt /tmp/requirements.txt
+RUN pip install --require-hashes -r /tmp/requirements.txt && rm /tmp/requirements.txt
+
+# The sandbox plugin is standalone; only this file is copied, not Proofline itself.
+COPY src/proofline/runner/sandbox_plugin.py /opt/proofline/proofline_sandbox.py
+
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin runner \
+    && mkdir -p /work/tests /artifacts && chown runner:runner /artifacts
+USER 10001:10001
+WORKDIR /work
+
+ENTRYPOINT ["python", "-m", "pytest", "/work/tests", \
+    "-p", "proofline_sandbox", "-p", "no:cacheprovider", \
+    "--import-mode=importlib", "--rootdir=/work/tests", \
+    "--junitxml=/artifacts/junit.xml", "-o", "junit_family=xunit2", \
+    "-q", "-rA", "--color=no"]
+CMD []

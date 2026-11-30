@@ -1,0 +1,29 @@
+:root { --ink: #1d232a; --muted: #5d6873; --line: #d9dee3; --accent: #0b6e4f; --bg: #fbfbf9; --err: #a1261b; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .75rem 1rem; border-bottom: 1px solid var(--line); background: #fff; }
+.brand { font-weight: 700; color: var(--accent); text-decoration: none; font-size: 1.2rem; }
+nav { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+nav a { color: var(--ink); }
+.who { color: var(--muted); font-size: .9rem; }
+main { max-width: 960px; margin: 0 auto; padding: 1rem; }
+.grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .75rem 1rem; }
+.card h2 { font-size: 1rem; margin: 0 0 .25rem; }
+.category { color: var(--muted); margin: 0; text-transform: capitalize; }
+.price { font-weight: 600; margin: .25rem 0; }
+.filters, .inline-form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 1rem 0; }
+.stack { display: grid; gap: .4rem; max-width: 320px; }
+input, select, button { font: inherit; padding: .35rem .5rem; }
+button { cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 4px; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.inline { display: inline; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
+.totals { display: grid; grid-template-columns: max-content max-content; gap: .2rem 1rem; }
+.totals dd { margin: 0; text-align: right; }
+.notice { background: #e6f4ee; padding: .5rem .75rem; border-radius: 4px; }
+.error { background: #fbe9e7; color: var(--err); padding: .5rem .75rem; border-radius: 4px; }
+.order { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .5rem 1rem; margin-bottom: 1rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

@@ -1,0 +1,34 @@
+# `docker compose up` starts ShopLite on http://localhost:8000.
+# `docker compose build` also builds the sandboxed runner image.
+name: proofline
+
+services:
+  shoplite:
+    build: ./benchmark/shoplite
+    image: shoplite:dev
+    environment:
+      SHOPLITE_TEST_MODE: "1"
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      default: {}
+      sandbox:
+        aliases: [shoplite]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Built here, but started by Proofline per test batch (`proofline sandbox run`).
+  runner:
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    image: proofline-runner:dev
+    profiles: [build-only]
+    networks: [sandbox]
+
+networks:
+  # Internal: containers on it can reach each other but have no route out.
+  sandbox:
+    name: proofline-sandbox
+    internal: true

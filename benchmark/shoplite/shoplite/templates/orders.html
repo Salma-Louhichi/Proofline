@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Orders{% endblock %}
+{% block content %}
+<h1>Your orders</h1>
+{% if placed %}<p class="notice" role="status">Order #{{ placed }} placed.</p>{% endif %}
+{% for order in orders %}
+<section class="order" aria-labelledby="order-{{ order.id }}">
+  <h2 id="order-{{ order.id }}">Order #{{ order.id }}</h2>
+  <p>Status: <strong>{{ order.status }}</strong> · Placed {{ order.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</p>
+  <ul>
+    {% for line in order.lines %}<li>{{ line.quantity }} × {{ line.name }} — {{ line.line_total_cents | money }}</li>{% endfor %}
+  </ul>
+  <p>Total: {{ order.total_cents | money }}</p>
+  {% if order.status == "pending" %}
+  <form method="post" action="/orders/{{ order.id }}/cancel"><button type="submit">Cancel order #{{ order.id }}</button></form>
+  {% endif %}
+</section>
+{% else %}
+<p>You have no orders yet.</p>
+{% endfor %}
+{% endblock %}
