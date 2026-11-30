@@ -1,0 +1,22 @@
+diff --git a/benchmark/shoplite/shoplite/domain.py b/benchmark/shoplite/shoplite/domain.py
+index e7f2650..1b61ed9 100644
+--- a/benchmark/shoplite/shoplite/domain.py
++++ b/benchmark/shoplite/shoplite/domain.py
+@@ -12,7 +12,7 @@ import hmac
+ import secrets
+ import threading
+ from dataclasses import dataclass, field
+-from datetime import UTC, datetime
++from datetime import UTC, datetime, timedelta, timezone
+ from typing import Literal
+ 
+ from shoplite.money import percent_of
+@@ -354,7 +354,7 @@ class Shop:
+                 discount_code=view.discount_code,
+                 discount_cents=view.discount_cents,
+                 total_cents=view.total_cents,
+-                created_at=datetime.now(UTC),
++                created_at=datetime.now(timezone(timedelta(hours=1))),
+             )
+             self.orders[order.id] = order
+             self._next_order_id += 1

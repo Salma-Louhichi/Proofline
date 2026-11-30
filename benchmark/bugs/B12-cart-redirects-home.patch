@@ -1,0 +1,13 @@
+diff --git a/benchmark/shoplite/shoplite/ui.py b/benchmark/shoplite/shoplite/ui.py
+index 9d9a712..32a4f34 100644
+--- a/benchmark/shoplite/shoplite/ui.py
++++ b/benchmark/shoplite/shoplite/ui.py
+@@ -174,7 +174,7 @@ def add_to_cart(
+ def cart_page(request: Request, shop: ShopDep) -> Response:
+     user = _session_user(request, shop)
+     if user is None:
+-        return _see_other("/login")
++        return _see_other("/")
+     return _render(request, "cart.html", user, cart=shop.cart(user))
+ 
+ 

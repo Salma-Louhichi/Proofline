@@ -64,3 +64,45 @@ Full report: [gpt-5-mini-author-v2-resumed](results/2026-11-30/gpt-5-mini-author
 - Two runs of the same configuration gave 8/8 and 7/8: single runs are noisy.
   The weekly benchmark (week 6) will report the mean and spread over several
   runs.
+
+## 2026-11-30: v0.3.0, API + UI tests, 20 seeded bugs
+
+Prompts `planner.v2`, `explorer.v1`, `author.v2`, `author-ui.v1`; gpt-5-mini
+(reasoning effort low). The Explorer drives Microsoft's Playwright MCP in a
+locked-down container; the UI Test Author writes Playwright tests with page
+objects and role/label selectors only. One run.
+
+| Configuration | Bugs found | False alarms | Validity | Coverage | $ per run | Minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| gpt-5-mini, API + UI | **16 / 20** | 4 | 38/42 (90%) | 33/37 | $0.113 | 4.3 |
+
+By bug type:
+
+| Type | Found |
+| --- | --- |
+| api_logic | 6 / 6 |
+| auth | 4 / 4 |
+| error_handling | 3 / 3 |
+| ui | 2 / 4 |
+| data | 1 / 3 |
+
+Full report: [gpt-5-mini-ui-20-bugs](results/2026-11-30/gpt-5-mini-ui-20-bugs.md).
+
+- UI tests caught both UI bugs whose tests were valid: B09 (Place order enabled
+  for an empty cart) and B10 (wrong login message), plus B08 through the "Product
+  not found." page.
+- B11 and B12 (UI) were missed because their tests were themselves wrong and
+  already failed on the clean app: one used the role "textbox" for an
+  `<input type=search>` (its role is "searchbox"), the other opened a second
+  browser context without the base URL. These are exactly the test bugs triage
+  and the repair loop (week 5) are for.
+- B15 (UTC+1 instead of UTC) and B16 (pages overlap by one item) are the subtle
+  data bugs; the generated tests checked that a timestamp exists and that page 1
+  is right, but not the UTC offset or page 2. Candidates for prompt work, judged
+  against the benchmark.
+- `planner.v1` typed every case "api" and left two UI-only criteria uncovered.
+  `planner.v2` plus a code check (every criterion gets a case; every criterion
+  that mentions the UI gets a "ui" case, else the Planner is asked once more)
+  fixed both: 42 cases, 5 of them UI, all 37 criteria covered.
+- Scoring 21 variants (clean + 20 bugs) took 7 minutes with 3 in parallel; UI
+  tests dominate that time.

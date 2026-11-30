@@ -30,7 +30,7 @@ def registry(repo_root: Path) -> TargetRegistry:
 
 async def test_full_run_through_every_state(repo: Repository, registry: TargetRegistry,
                                             tmp_path: Path) -> None:  # fmt: skip
-    llm = ScriptedLLM([PLAN, *[author] * 8])
+    llm = ScriptedLLM([PLAN, *[author] * 15])
     sandbox = FakeSandbox(failing={"test_tc001_x"})
     engine = make_engine_for(repo, registry, tmp_path, llm, sandbox)
     run_id = await new_run(repo, registry)
@@ -39,10 +39,19 @@ async def test_full_run_through_every_state(repo: Repository, registry: TargetRe
 
     assert run.state == RunState.COMPLETED
     transitions = [e.to_state for e in await repo.events(run_id) if e.kind == "transition"]
-    assert transitions == ["planning", "authoring", "executing", "reporting", "completed"]
-    assert set(await repo.test_files(run_id)) == {"us04/test_us04.py", "us08/test_us08.py"}
-    assert run.cost_usd == pytest.approx(0.09)  # 1 plan + 2 stories x 4 calls
-    assert set(run.cost_by_agent) == {"planner", "author"}
+    assert transitions == [
+        "planning", "exploring", "authoring", "executing", "reporting", "completed",
+    ]  # fmt: skip
+    assert set(await repo.test_files(run_id)) == {
+        "us04/test_us04.py", "us08/test_us08.py", "us09_ui/test_us09_ui.py",
+    }  # fmt: skip
+    # 1 plan + 3 exploring + 3 stories x 4 calls
+    assert run.cost_usd == pytest.approx(0.16)
+    assert set(run.cost_by_agent) == {"planner", "explorer", "author", "author-ui"}
+    assert run.sitemap is not None
+    assert run.sitemap["pages"][0]["route"] == "/cart"
+    status = await repo.story_status(run_id)
+    assert status["US-09:ui"].status == "done"
     assert run.execution is not None
     assert run.execution["summary"]["failed"] == 1
     assert run.report is not None
@@ -61,7 +70,7 @@ async def test_resume_after_crash_skips_finished_work(
     def crash_during_second_story(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
         raise SimulatedCrash
 
-    llm = ScriptedLLM([PLAN, *[author] * 4, crash_during_second_story])
+    llm = ScriptedLLM([PLAN, *[author] * 3, *[author] * 4, crash_during_second_story])
     sandbox = FakeSandbox()
     run_id = await new_run(repo, registry)
     with pytest.raises((SimulatedCrash, BaseExceptionGroup)):
@@ -73,17 +82,17 @@ async def test_resume_after_crash_skips_finished_work(
     spent_before = crashed.cost_usd
 
     # A new process resumes: no re-planning, US-08 is not re-authored.
-    llm2 = ScriptedLLM([*[author] * 4])
+    llm2 = ScriptedLLM([*[author] * 8])
     run = await make_engine_for(repo, registry, tmp_path, llm2, sandbox).drive(run_id)
     assert run.state == RunState.COMPLETED
-    assert llm2.calls == 4
-    assert run.cost_usd == pytest.approx(spent_before + 0.04)
-    assert set(await repo.test_files(run_id)) == {"us04/test_us04.py", "us08/test_us08.py"}
+    assert llm2.calls == 8  # US-04 and the US-09 UI story; no re-planning or re-exploring
+    assert run.cost_usd == pytest.approx(spent_before + 0.08)
+    assert len(await repo.test_files(run_id)) == 3
 
 
 async def test_budget_cap_stops_the_run(repo: Repository, registry: TargetRegistry,
                                         tmp_path: Path) -> None:  # fmt: skip
-    llm = ScriptedLLM([PLAN, *[author] * 8], cost=0.4)
+    llm = ScriptedLLM([PLAN, *[author] * 15], cost=0.4)
     run_id = await new_run(repo, registry, max_usd=1.0)
     run = await make_engine_for(repo, registry, tmp_path, llm, FakeSandbox()).drive(run_id)
     assert run.state == RunState.STOPPED
@@ -125,7 +134,7 @@ async def test_story_with_invalid_answers_is_marked_failed_and_run_continues(
     def us04_breaks(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
         return "not json" if story_of(messages) == "us04" else author(messages, tools)
 
-    llm = ScriptedLLM([PLAN, *[us04_breaks] * 7])
+    llm = ScriptedLLM([PLAN, *[us04_breaks] * 20])
     run_id = await new_run(repo, registry)
     run = await make_engine_for(repo, registry, tmp_path, llm, FakeSandbox()).drive(run_id)
     assert run.state == RunState.COMPLETED
@@ -147,3 +156,66 @@ def test_run_config_refuses_unpriced_models_and_targets_without_specs(
     bare = Target(name="bare", owner="me", base_url="http://bare:1")
     with pytest.raises(PolicyViolation, match="no stories"):
         build_run_config(bare, settings, RunOptions(model="fake"))
+
+
+async def test_explorer_only_gets_its_allowlisted_browser_tools(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    seen: list[set[str]] = []
+
+    def record(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
+        seen.append({t.name for t in tools})
+        return author(messages, tools)
+
+    llm = ScriptedLLM([PLAN, *[record] * 15])
+    run_id = await new_run(repo, registry)
+    await make_engine_for(repo, registry, tmp_path, llm, FakeSandbox()).drive(run_id)
+    assert seen[0] == {"browser_navigate", "browser_snapshot"}  # browser_evaluate filtered
+    assert "write_test" in seen[3]
+
+
+async def test_api_only_plan_skips_exploration(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    api_only = {"cases": [c for c in PLAN["cases"] if c["type"] == "api"]}
+    llm = ScriptedLLM([api_only, *[author] * 8])
+    run_id = await new_run(repo, registry)
+    run = await make_engine_for(repo, registry, tmp_path, llm, FakeSandbox()).drive(run_id)
+    assert run.state == RunState.COMPLETED
+    assert run.sitemap is None
+    assert llm.calls == 9
+
+
+async def test_failed_exploration_fails_only_the_ui_stories(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    def explorer_breaks(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
+        return (
+            "no json"
+            if "You are the Explorer" in (messages[0].content or "")
+            else author(messages, tools)
+        )
+
+    llm = ScriptedLLM([PLAN, *[explorer_breaks] * 20])
+    run_id = await new_run(repo, registry)
+    run = await make_engine_for(repo, registry, tmp_path, llm, FakeSandbox()).drive(run_id)
+    assert run.state == RunState.COMPLETED
+    status = await repo.story_status(run_id)
+    assert status["US-09:ui"].status == "failed"
+    assert "exploration failed" in (status["US-09:ui"].error or "")
+    assert status["US-08"].status == "done"
+    assert "exploration_failed" in [e.kind for e in await repo.events(run_id)]
+
+
+def test_browser_container_is_locked_down() -> None:
+    from proofline.guardrails.targets import Target
+    from proofline.orchestrator.engine import browser_command
+
+    target = Target(name="shoplite", owner="me", base_url="http://shoplite:8000")
+    cmd = browser_command(image="pw@sha256:x", network="proofline-sandbox", target=target)
+    joined = " ".join(cmd)
+    for flag in ("--read-only", "--cap-drop ALL", "--security-opt no-new-privileges",
+                 "--network proofline-sandbox", "--rm", "--isolated",
+                 "--allowed-origins http://shoplite:8000"):  # fmt: skip
+        assert flag in joined
+    assert cmd.index("pw@sha256:x") > cmd.index("--network")

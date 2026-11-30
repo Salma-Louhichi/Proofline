@@ -53,6 +53,7 @@ class Run(Base):
     stop_reason: Mapped[str | None] = mapped_column(Text, default=None)
 
     plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    sitemap: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     execution: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     report: Mapped[str | None] = mapped_column(Text, default=None)
 

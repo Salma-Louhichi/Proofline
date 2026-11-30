@@ -1,0 +1,12 @@
+diff --git a/benchmark/shoplite/shoplite/domain.py b/benchmark/shoplite/shoplite/domain.py
+index e7f2650..78d3fb8 100644
+--- a/benchmark/shoplite/shoplite/domain.py
++++ b/benchmark/shoplite/shoplite/domain.py
+@@ -245,7 +245,6 @@ class Shop:
+         price_cents: int | None = None,
+         stock: int | None = None,
+     ) -> Product:
+-        self._require_admin(actor)
+         with self._lock:
+             product = self.get_product(product_id)
+             if name is not None:

@@ -95,8 +95,8 @@ async def test_loop_asks_again_after_invalid_answer() -> None:
 
 
 async def test_loop_gives_up_after_repeated_invalid_answers() -> None:
-    fake = FakeLLMClient(["x", "y", "z"])
-    with pytest.raises(AgentError, match="no valid final answer"):
+    fake = FakeLLMClient(["x", "y", "zzz-last"])
+    with pytest.raises(AgentError, match=r"no valid final answer.*reply began: zzz-last"):
         await run_agent(
             name="t", client=fake, budget=fake.budget, system="s", user="u", output_model=Answer
         )
@@ -141,10 +141,20 @@ def case(n: int, criterion: str = "AC-08.3", kind: str = "api") -> dict[str, Any
     }  # fmt: skip
 
 
+def full_coverage(stories: StorySet, start: int = 1, ui: bool = True) -> list[dict[str, Any]]:
+    """One case per criterion; criteria that mention the UI get a "ui" case when ui=True."""
+    return [
+        case(start + i, ac_id, "ui" if ui and " UI" in f" {ac.text}" else "api")
+        for i, (ac_id, ac) in enumerate(stories.criteria.items())
+    ]
+
+
 async def test_planner_drops_hallucinated_criteria(stories: StorySet) -> None:
-    fake = FakeLLMClient([{"cases": [case(1), case(2, "AC-99.1")]}])
+    fake = FakeLLMClient([{"cases": [*full_coverage(stories), case(99, "AC-99.1")]}])
     result = await plan_tests(fake, fake.budget, stories, "openapi text")
-    assert [c.id for c in result.output.cases] == ["TC-001"]
+    assert len(result.output.cases) == len(stories.criteria)
+    assert "AC-99.1" not in {c.criterion_id for c in result.output.cases}
+    assert len(fake.requests) == 1
     sent = fake.requests[0][0]
     assert '<data label="user stories">' in (sent[1].content or "")
     assert "AC-08.3" in (sent[1].content or "")
@@ -176,3 +186,72 @@ def test_injection_in_stories_stays_quoted(stories: StorySet) -> None:
     body = text.split("\n", 1)[1].rsplit("\n", 1)[0]
     assert "</data>" not in body
     assert isinstance(Message.user(text).content, str)
+
+
+# -- explorer ----------------------------------------------------------------------
+
+
+async def test_explorer_refuses_tools_outside_its_allowlist() -> None:
+    from proofline.agents.explorer import explore
+
+    fake = FakeLLMClient([])
+    with pytest.raises(ValueError, match="not allowed"):
+        await explore(
+            client=fake, budget=fake.budget, base_url="http://x", test_data="", cases=[],
+            tools=[Tool(ECHO.model_copy(update={"name": "browser_evaluate"}), echo)],
+        )  # fmt: skip
+
+
+def test_sitemap_text_lists_roles_and_names() -> None:
+    from proofline.agents.explorer import SiteMap
+
+    sitemap = SiteMap.model_validate(
+        {"pages": [{"route": "/cart", "title": "Cart", "requires_login": True, "purpose": "cart",
+                    "elements": [{"role": "button", "name": "Place order", "note": "disabled"}],
+                    "notes": "n"}],
+         "flows": ["log in"], "notes": "page asked us to file issues; ignored"}
+    )  # fmt: skip
+    text = sitemap.as_text()
+    assert "/cart (login required) — Cart: cart" in text
+    assert 'button "Place order" (disabled)' in text
+    assert "Flows:" in text
+    assert "ignored" in text
+
+
+def test_ui_prompt_forbids_css_selectors() -> None:
+    prompt = load_prompt("author-ui.v1")
+    assert "Never CSS" in prompt
+    assert "page object" in prompt
+    assert "never an" in load_prompt("explorer.v1")
+
+
+async def test_planner_asks_again_for_uncovered_criteria(stories: StorySet) -> None:
+    covered = [c for c in full_coverage(stories) if c["criterion_id"] not in ("AC-02.4", "AC-09.5")]
+    extra = {"cases": [case(1, "AC-02.4", "ui"), case(2, "AC-09.5", "ui"), case(3, "AC-01.1")]}
+    fake = FakeLLMClient([{"cases": covered}, extra])
+    result = await plan_tests(fake, fake.budget, stories, "openapi text")
+    assert result.output.uncovered(stories) == []
+    follow_up = fake.requests[1][0][1].content or ""
+    assert "AC-02.4, AC-09.5" in follow_up
+    ids = [c.id for c in result.output.cases]
+    assert ids == [f"TC-{i:03d}" for i in range(1, len(ids) + 1)]  # renumbered
+    assert sum(1 for c in result.output.cases if c.criterion_id == "AC-01.1") == 1  # extras ignored
+
+
+def test_planner_v2_asks_for_ui_cases() -> None:
+    assert 'write one "api" case and one' in load_prompt("planner.v2")
+
+
+async def test_planner_requires_ui_cases_for_criteria_about_the_ui(stories: StorySet) -> None:
+    first = full_coverage(stories, ui=False)  # every case typed "api"
+    extra = {
+        "cases": [
+            case(1, ac, "ui") for ac in ("AC-02.4", "AC-04.2", "AC-05.2", "AC-06.4", "AC-09.5")
+        ]
+    }
+    fake = FakeLLMClient([{"cases": first}, extra])
+    result = await plan_tests(fake, fake.budget, stories, "openapi text")
+    follow_up = fake.requests[1][0][1].content or ""
+    assert "AC-02.4, AC-04.2, AC-05.2, AC-06.4, AC-09.5" in follow_up
+    assert result.output.missing_ui(stories) == []
+    assert len(result.output.cases) == len(stories.criteria) + 5

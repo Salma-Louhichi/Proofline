@@ -37,6 +37,7 @@ def build_run_config(target: Target, settings: Settings, options: RunOptions) ->
         "max_minutes": settings.max_minutes_per_run,
         "max_tool_calls_per_turn": settings.max_tool_calls_per_turn,
         "parallel_authors": settings.parallel_authors,
+        "coverage_repair": True,
         "stories": str(Path(target.stories).resolve()),
         "openapi": str(Path(target.openapi).resolve()),
     }

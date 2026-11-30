@@ -35,6 +35,15 @@ class Target(BaseModel):
         description="True only for disposable environments where writes and deletes are safe.",
     )
     description: str = ""
+    parallel_batches: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        description=(
+            "Test batches (one per story folder) run at once. Keep 1 when tests share "
+            "state through the app (for example a reset endpoint)."
+        ),
+    )
     stories: Path | None = Field(default=None, description="User stories (YAML) for this app.")
     openapi: Path | None = Field(default=None, description="OpenAPI document (JSON).")
 

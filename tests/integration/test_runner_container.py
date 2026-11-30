@@ -202,3 +202,34 @@ async def test_engine_through_stdio_mcp_servers_and_real_sandbox(
     assert run.execution is not None
     assert run.execution["summary"]["passed"] == 1
     assert "1 of 37 acceptance criteria" in (run.report or "")
+
+
+async def test_browser_tests_run_in_the_sandbox(repo_root: Path, tmp_path: Path) -> None:
+    request = SandboxRequest(
+        tests_dir=repo_root / "examples" / "shoplite_ui_smoke",
+        artifacts_dir=tmp_path / "artifacts",
+        target=SHOPLITE,
+    )
+    result = await run_in_sandbox(request)
+    assert result.ok, result.log_tail
+    assert result.summary.passed == 3
+
+
+async def test_playwright_mcp_container_reaches_only_the_target() -> None:
+    from mcp import Client, StdioServerParameters
+    from mcp.types import TextContent
+
+    from proofline.config import Settings
+    from proofline.orchestrator.engine import browser_command
+
+    image = Settings(_env_file=None).playwright_mcp_image
+    cmd = browser_command(image=image, network="proofline-sandbox", target=SHOPLITE)
+    async with Client(StdioServerParameters(command=cmd[0], args=cmd[1:])) as client:
+        page = await client.call_tool("browser_navigate", {"url": "http://shoplite:8000/login"})
+        assert not page.is_error
+        snapshot = await client.call_tool("browser_snapshot", {})
+        text = "\n".join(c.text for c in snapshot.content if isinstance(c, TextContent))
+        assert 'textbox "Email"' in text
+        assert 'button "Log in"' in text
+        outside = await client.call_tool("browser_navigate", {"url": "https://example.com"})
+        assert outside.is_error

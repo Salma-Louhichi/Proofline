@@ -47,7 +47,8 @@ def test_command_applies_every_hardening_flag(tmp_path: Path) -> None:
     assert flag_value(cmd, "--network") == ["proofline-sandbox"]
     assert flag_value(cmd, "--cpus") == ["2"]
     assert flag_value(cmd, "--memory") == flag_value(cmd, "--memory-swap") == ["2048m"]
-    assert flag_value(cmd, "--pids-limit") == ["256"]
+    assert flag_value(cmd, "--pids-limit") == ["512"]
+    assert flag_value(cmd, "--shm-size") == ["256m"]
     assert flag_value(cmd, "--name") == [container_name("abc123")]
     tmpfs = flag_value(cmd, "--tmpfs")[0]
     assert "noexec" in tmpfs

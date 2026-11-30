@@ -1,0 +1,13 @@
+diff --git a/benchmark/shoplite/shoplite/ui.py b/benchmark/shoplite/shoplite/ui.py
+index 9d9a712..e551fa1 100644
+--- a/benchmark/shoplite/shoplite/ui.py
++++ b/benchmark/shoplite/shoplite/ui.py
+@@ -61,7 +61,7 @@ def _see_other(url: str) -> RedirectResponse:
+ @router.get("/", response_class=HTMLResponse)
+ def catalogue(request: Request, shop: ShopDep, q: str = "", category: str = "") -> Response:
+     products, total = shop.list_products(
+-        page=1, page_size=50, category=category or None, query=q or None
++        page=1, page_size=50, category=category or None, query=None
+     )
+     return _render(
+         request,

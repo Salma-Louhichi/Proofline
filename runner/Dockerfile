@@ -7,10 +7,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/tmp \
-    PYTHONPATH=/opt/proofline
+    PYTHONPATH=/opt/proofline \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 COPY runner/requirements.txt /tmp/requirements.txt
-RUN pip install --require-hashes -r /tmp/requirements.txt && rm /tmp/requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install --root-user-action=ignore --only-binary :all: --require-hashes -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt \
+    && python -m playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 # The sandbox plugin is standalone; only this file is copied, not Proofline itself.
 COPY src/proofline/runner/sandbox_plugin.py /opt/proofline/proofline_sandbox.py
@@ -24,5 +29,7 @@ ENTRYPOINT ["python", "-m", "pytest", "/work/tests", \
     "-p", "proofline_sandbox", "-p", "no:cacheprovider", \
     "--import-mode=importlib", "--rootdir=/work/tests", \
     "--junitxml=/artifacts/junit.xml", "-o", "junit_family=xunit2", \
+    "--output=/artifacts/playwright", "--screenshot=only-on-failure", \
+    "--tracing=retain-on-failure", \
     "-q", "-rA", "--color=no"]
 CMD []

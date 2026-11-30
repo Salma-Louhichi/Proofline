@@ -1,6 +1,6 @@
 # Architecture
 
-Status: v0.2.0 (API tests; UI testing, triage and approvals are on the roadmap).
+Status: v0.3.0 (API and UI tests; triage and approvals are on the roadmap).
 
 ## Components
 
@@ -12,8 +12,11 @@ flowchart LR
     W[Worker] <-->|lease + heartbeat| DB
     W --> E[Engine<br/>state machine]
     E --> P[Test Planner]
-    E --> A[Test Author]
-    P & A --> LLM[(Azure OpenAI)]
+    E --> X[Explorer]
+    E --> A[Test Authors<br/>API and UI]
+    P & X & A --> LLM[(Azure OpenAI)]
+    X -->|stdio MCP via docker run| PW[[Playwright MCP<br/>container]]
+    PW -->|internal network only| T
     A -->|stdio MCP| RM[runner-mcp<br/>author mode]
     A -->|stdio MCP| SM[specs-mcp]
     E -->|stdio MCP| RX[runner-mcp<br/>executor mode]
@@ -38,17 +41,21 @@ flowchart LR
 stateDiagram-v2
     [*] --> queued: POST /api/runs
     queued --> planning
-    planning --> authoring: plan saved
+    planning --> exploring: plan saved
+    exploring --> authoring: site map saved (skipped without UI cases)
     authoring --> executing: every story done or failed
     executing --> reporting: results saved
     reporting --> completed
     queued --> cancelled
     planning --> cancelled
+    exploring --> cancelled
     authoring --> cancelled
     executing --> cancelled
     planning --> stopped: budget cap
+    exploring --> stopped: budget cap
     authoring --> stopped: budget cap
     planning --> failed: unexpected error
+    exploring --> failed
     authoring --> failed
     executing --> failed
     reporting --> failed
@@ -81,9 +88,9 @@ $0.083).
 
 | Table | Holds |
 | --- | --- |
-| `runs` | state, frozen config (model, caps, input files), plan, execution result, report, cost by agent, lease, cancel flag |
+| `runs` | state, frozen config (model, caps, input files), plan, site map, execution result, report, cost by agent, lease, cancel flag |
 | `run_events` | append-only audit trail |
-| `story_work` | authoring status per story (`done`, `failed`) |
+| `story_work` | authoring status per story and kind (`US-08`, `US-09:ui`): `done` or `failed` |
 | `test_files` | generated modules (path, content); the source of truth for execution |
 
 Migrations: Alembic (`proofline db upgrade`). A unit test fails if the models
@@ -95,4 +102,4 @@ and the migrations ever differ.
 | --- | --- |
 | CLI | `proofline run`, `worker`, `api`, `runs list`, `runs cancel`, `db upgrade`, `bench check/score/branches`, `sandbox run`, `targets list` |
 | REST | `POST /api/runs`, `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/results`, `GET /api/runs/{id}/report`, `POST /api/runs/{id}/cancel`, `GET /api/health` |
-| MCP | runner-mcp: `write_test`, `check_tests` (author) / `run_tests` (executor); specs-mcp: `search_specs`, `get_story`, `get_openapi` |
+| MCP | runner-mcp: `write_test`, `check_tests` (author) / `run_tests` (executor, parallel batches per target); specs-mcp: `search_specs`, `get_story`, `get_openapi`; Playwright MCP (Explorer): navigation, snapshots, clicks, typing, forms |

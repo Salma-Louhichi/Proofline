@@ -23,6 +23,10 @@ between tests.
 
 ## Seeded bugs
 
+20 bugs, mixed as planned: 6 API logic, 4 auth, 4 UI, 3 data, 3 error-handling
+regressions. Several are subtle on purpose (rounding, a time-zone offset,
+overlapping pages, a permission check missing on update but not on create).
+
 | Id | Story | Type | Bug |
 | --- | --- | --- | --- |
 | B01 | US-08 | api_logic | Cart subtotal ignores quantities |
@@ -33,9 +37,20 @@ between tests.
 | B06 | US-12 | auth | Customers can create products |
 | B07 | US-08 | data | Discount is truncated instead of rounded |
 | B08 | US-04 | error_handling | Unknown product id returns 500 |
+| B09 | US-09 | ui | Place order button enabled for an empty cart |
+| B10 | US-02 | ui | Wrong login shows the wrong message |
+| B11 | US-05 | ui | Catalogue search box does nothing |
+| B12 | US-06 | ui | Anonymous cart visit goes to the catalogue, not the login page |
+| B13 | US-12 | auth | Customers can change product prices |
+| B14 | US-11 | auth | Customers can cancel other customers' orders |
+| B15 | US-09 | data | Order time is in UTC+1, not UTC |
+| B16 | US-03 | data | Pages overlap by one product |
+| B17 | US-08 | error_handling | Unknown discount code crashes the cart |
+| B18 | US-07 | error_handling | Removing a product that is not in the cart returns 500 |
+| B19 | US-05 | api_logic | Product search is case-sensitive |
+| B20 | US-11 | api_logic | Cancelling twice restocks twice |
 
-12 more (UI, auth, data, error-handling regressions) are added in week 4, for 20
-in total. How the bugs are stored and verified: [ADR-003](../docs/decisions/ADR-003-seeded-bugs-as-patches.md).
+How the bugs are stored and verified: [ADR-003](../docs/decisions/ADR-003-seeded-bugs-as-patches.md).
 
 ```bash
 uv run proofline bench check            # all bugs
