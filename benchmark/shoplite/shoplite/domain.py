@@ -309,8 +309,7 @@ class Shop:
     def remove_from_cart(self, user: User, product_id: int) -> CartView:
         with self._lock:
             cart = self.carts.setdefault(user.id, Cart())
-            if cart.quantities.pop(product_id, None) is None:
-                raise NotFoundError("product is not in the cart")
+            del cart.quantities[product_id]
             return self.cart(user)
 
     def apply_discount(self, user: User, code: str) -> CartView:
