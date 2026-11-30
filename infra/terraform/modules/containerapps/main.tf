@@ -23,12 +23,14 @@ resource "azurerm_role_assignment" "pull" {
   principal_id         = each.value
 }
 
-resource "azurerm_container_app_environment" "control" {
-  name                       = "cae-${var.prefix}-control"
+# The subscription allows one Container Apps environment, so API, worker, the app
+# under test and the runner job share it; the subnet NSG blocks the internet.
+resource "azurerm_container_app_environment" "this" {
+  name                       = "cae-${var.prefix}-control" # name kept from the first apply
   location                   = var.location
   resource_group_name        = var.resource_group_name
   log_analytics_workspace_id = var.log_analytics_workspace_id
-  infrastructure_subnet_id   = var.control_subnet_id
+  infrastructure_subnet_id   = var.subnet_id
   tags                       = var.tags
 
   workload_profile {
@@ -41,30 +43,17 @@ resource "azurerm_container_app_environment" "control" {
   }
 }
 
-resource "azurerm_container_app_environment" "sandbox" {
-  name                       = "cae-${var.prefix}-sandbox"
-  location                   = var.sandbox_location
-  resource_group_name        = var.resource_group_name
-  log_analytics_workspace_id = var.log_analytics_workspace_id
-  infrastructure_subnet_id   = var.sandbox_subnet_id
-  tags                       = var.tags
-
-  workload_profile {
-    name                  = "Consumption"
-    workload_profile_type = "Consumption"
-  }
-
-  lifecycle {
-    ignore_changes = [infrastructure_resource_group_name]
-  }
+moved {
+  from = azurerm_container_app_environment.control
+  to   = azurerm_container_app_environment.this
 }
 
-# -- control environment -------------------------------------------------------
+# -- apps ------------------------------------------------------------------------
 
 resource "azurerm_container_app" "api" {
   name                         = "ca-${var.prefix}-api"
   resource_group_name          = var.resource_group_name
-  container_app_environment_id = azurerm_container_app_environment.control.id
+  container_app_environment_id = azurerm_container_app_environment.this.id
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
   tags                         = var.tags
@@ -143,7 +132,7 @@ resource "azurerm_container_app" "api" {
 resource "azurerm_container_app" "worker" {
   name                         = "ca-${var.prefix}-worker"
   resource_group_name          = var.resource_group_name
-  container_app_environment_id = azurerm_container_app_environment.control.id
+  container_app_environment_id = azurerm_container_app_environment.this.id
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
   tags                         = var.tags
@@ -206,7 +195,7 @@ resource "azurerm_container_app" "worker" {
           PROOFLINE_SEARCH_ENDPOINT                       = var.search_endpoint
           PROOFLINE_SANDBOX_BACKEND                       = "aca"
           PROOFLINE_ACA_JOB_ID                            = azurerm_container_app_job.runner.id
-          PROOFLINE_API_INTERNAL_URL                      = "https://${azurerm_container_app.api.ingress[0].fqdn}"
+          PROOFLINE_API_INTERNAL_URL                      = "http://${azurerm_container_app.api.name}" # app-to-app, inside the environment
           PROOFLINE_RUNNER_IMAGE                          = local.image["proofline-runner"]
           PROOFLINE_TARGETS_FILE                          = "/app/targets.azure.yaml"
           PROOFLINE_RUNS_DIR                              = "/tmp/runs"
@@ -229,12 +218,12 @@ resource "azurerm_role_assignment" "start_runner" {
   principal_id         = var.control_identity_principal
 }
 
-# -- sandbox environment (no internet: see the network module) -----------------
+# -- the app under test and the runner (no internet: see the network module) ----
 
 resource "azurerm_container_app" "shoplite" {
   name                         = "shoplite"
   resource_group_name          = var.resource_group_name
-  container_app_environment_id = azurerm_container_app_environment.sandbox.id
+  container_app_environment_id = azurerm_container_app_environment.this.id
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
   tags                         = var.tags
@@ -276,9 +265,9 @@ resource "azurerm_container_app" "shoplite" {
 
 resource "azurerm_container_app_job" "runner" {
   name                         = "caj-${var.prefix}-runner"
-  location                     = var.sandbox_location
+  location                     = var.location
   resource_group_name          = var.resource_group_name
-  container_app_environment_id = azurerm_container_app_environment.sandbox.id
+  container_app_environment_id = azurerm_container_app_environment.this.id
   workload_profile_name        = "Consumption"
   replica_timeout_in_seconds   = 900
   replica_retry_limit          = 0

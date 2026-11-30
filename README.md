@@ -61,7 +61,8 @@ reruns, triage and bug reporting; scored automatically against the answer key):
 | Configuration | Bugs found | False reports | Triage accuracy | Coverage | $ per run | Minutes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Full Proofline (gpt-5-mini, RAG) | **14 / 20** | 3 | 92% | 31 / 37 | **$0.24** | 15 |
-| Ablations and the Schemathesis baseline | week 8 | | | | | |
+| Schemathesis baseline (no LLM) | 2 / 20 | 11 | n/a | n/a | $0.00 | 8 |
+| Ablations | week 8 | | | | | |
 
 By type: error handling 3/3, API logic 4/6, auth 3/4, UI 3/4, data 1/3. The
 repair loop fixed 6 of 6 broken generated tests. Misses and false reports are

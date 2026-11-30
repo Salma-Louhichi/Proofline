@@ -1,38 +1,66 @@
-# Azure setup (current state)
+# Azure
 
 The cloud side runs on an Azure for Students subscription ($100 credit, valid
-until 30 November 2027). Until the Terraform modules land in week 7, this page
-records what was created by hand with the Azure CLI, so it can be reproduced and
-then imported into Terraform.
+until 30 November 2027). Everything below is defined in Terraform
+(`infra/terraform`), except the two things Terraform itself needs, created by
+`infra/bootstrap.sh`: the state storage account and the identity GitHub Actions
+signs in as.
+
+## Resources
 
 | Resource | Name | Region | Notes |
 | --- | --- | --- | --- |
-| Resource group | `rg-proofline-dev` | Sweden Central (metadata only) | Holds everything; deleting it stops all costs |
-| Azure OpenAI | `oai-proofline-<suffix>` | France Central | S0, pay per token, nothing billed while idle |
-| Deployment | `gpt-5-mini` (2025-08-07) | Global Standard, 200K TPM | Default model |
-| Deployment | `gpt-4.1-mini` (2025-04-14) | Global Standard, 100K TPM | Comparison and ablations |
-| Deployment | `text-embedding-3-small` (1) | Global Standard, 100K TPM | RAG (week 6) |
-| Budget | `proofline-monthly` | Subscription | $20/month; email at 50% and 90% actual, 100% forecast |
+| Resource group | `rg-proofline-dev` | metadata in Sweden Central | Deleting it stops all costs |
+| Container Apps environment | `cae-proofline-dev-control` | France Central | The only one the subscription allows: API (public HTTPS ingress), worker, ShopLite (internal ingress), runner job; VNet `10.40.0.0/24`, NSG allows only Azure service tags out |
+| Container Apps Job | `caj-proofline-dev-runner` | France Central | One execution per test batch (ADR-012) |
+| Container Registry | `crproofline09f615` | France Central | Basic; images built by `az acr build` in CI |
+| PostgreSQL Flexible Server | `psql-proofline-dev` | Spain Central | B1ms, PostgreSQL 16; stop it between demos |
+| Azure OpenAI | `oai-proofline-09f615` | France Central | `gpt-5-mini`, `gpt-4.1-mini`, `text-embedding-3-small` (Global Standard) |
+| Azure AI Search | `srch-proofline-dev-09f615` | France Central | Free tier; RAG index |
+| Key Vault | `kv-proofline-09f615` | France Central | Every secret; RBAC; read by managed identities |
+| Managed identities | `id-proofline-dev-control`, `id-proofline-dev-sandbox`, `id-proofline-github` | | control: Key Vault secrets, AcrPull, start the runner job; sandbox (ShopLite, runner): AcrPull only; github: OIDC deployer, Key Vault read for the benchmark |
+| Log Analytics + Application Insights | `log-proofline-dev`, `appi-proofline-dev` | France Central | 0.5 GB/day cap; traces from the API and worker |
+| Storage | `stproofline09f615` (artifacts), `stproofline09f615tf` (state) | France Central | No account keys; artifacts deleted after 30 days |
+| Budget | `proofline-monthly` | subscription | $20/month; 50% and 90% actual, 100% forecast, to subscription owners |
 
 ## Things learned
 
-- The student subscription has an "Allowed resource deployment regions" policy:
-  Spain Central, France Central, Belgium Central, Poland Central and Austria
-  East. Sweden Central is refused for resources (but accepted for the resource
-  group's metadata location).
-- Quota is per model. In France Central the subscription has quota for
-  `gpt-5-mini`, `gpt-4.1-mini` and `o4-mini`, but none for `gpt-5.4-mini`
-  (`InsufficientQuota: 0 / 0`). Check with
-  `az cognitiveservices usage list -l francecentral`.
-- The Azure OpenAI v1 endpoint (`https://<resource>.openai.azure.com/openai/v1/`)
-  works with the standard OpenAI SDK and a bearer key, so Proofline needs no
-  Azure-specific client code. The model name is the deployment name.
-- Prices come from the Azure Retail Prices API and are recorded in
-  `src/proofline/llm/prices.yaml` with the date they were checked.
+- **One Container Apps environment per subscription.** The quota API reports
+  one per region, but creation fails with `MaxNumberOfGlobalEnvironmentsInSubExceeded`:
+  the student subscription allows one in total. The two-environment design
+  (control plane with internet, sandbox without) became one environment whose
+  subnet blocks the internet except for Azure service tags (ADR-012). Failed
+  environments count against the quota until their deletion finishes, which
+  took about an hour.
+- **Region policy.** Resources may only be created in Spain Central, France
+  Central, Belgium Central, Poland Central and Austria East.
+- **SKU availability.** PostgreSQL B1ms is listed for France Central but was
+  refused for this subscription ("SkuNotAvailable"); Spain Central accepted it.
+- **Model quota is per model.** The subscription has quota for `gpt-5-mini`,
+  `gpt-4.1-mini` and `o4-mini` in France Central, none for `gpt-5.4-mini`.
+- **The Azure OpenAI v1 endpoint** (`https://<resource>.openai.azure.com/openai/v1/`)
+  works with the standard OpenAI SDK; the model name is the deployment name.
+- **No account keys on storage** requires `storage_use_azuread = true` in the
+  azurerm provider.
+- **No app registration needed for OIDC.** A user-assigned managed identity
+  with federated credentials (`environment:dev`, `ref:refs/heads/main`,
+  `pull_request`) works where a school tenant restricts app registrations.
+
+## Secrets
+
+| Secret | Created by | Read by |
+| --- | --- | --- |
+| `api-token`, `remote-sandbox-token` | Terraform (`random_password`) | API; worker (`remote-sandbox-token`) |
+| `approval-private-key` / `approval-public-key` | Terraform (`tls_private_key`, Ed25519) | API / worker and tracker-mcp |
+| `llm-api-key`, `search-api-key` | Terraform (from the accounts) | worker; GitHub `bench.yml` at run time |
+| `database-url` | Terraform (generated password) | API, worker |
+| `tracker-github-token` (optional) | `TF_VAR_tracker_github_token` | worker → tracker-mcp only |
+
+GitHub stores no cloud secret: workflows sign in with OIDC and read what they
+need from Key Vault while they run.
 
 ## Local configuration
 
-`.env` (git-ignored, mode 600) holds `PROOFLINE_LLM_BASE_URL`,
-`PROOFLINE_LLM_API_KEY` and `PROOFLINE_LLM_MODEL`. Rotate the key with
-`az cognitiveservices account keys regenerate`. In week 7 the key moves to Key
-Vault and the deployed services use a managed identity instead.
+`.env` (git-ignored, mode 600) points local runs at the same Azure OpenAI
+resource (`PROOFLINE_LLM_BASE_URL`, `PROOFLINE_LLM_API_KEY`,
+`PROOFLINE_LLM_MODEL`).

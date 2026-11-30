@@ -4,11 +4,6 @@ variable "location" {
   type        = string
   default     = "francecentral"
 }
-variable "sandbox_location" {
-  description = "Region of the sandbox environment (one Container Apps environment per region)."
-  type        = string
-  default     = "spaincentral"
-}
 variable "postgres_location" {
   description = "B1ms is not offered to this subscription in France Central."
   type        = string

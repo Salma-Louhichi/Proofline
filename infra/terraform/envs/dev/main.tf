@@ -26,11 +26,8 @@ module "network" {
   source              = "../../modules/network"
   prefix              = local.prefix
   location            = var.location
-  sandbox_location    = var.sandbox_location
   resource_group_name = azurerm_resource_group.this.name
-  # The sandbox may reach the API; known after the control environment exists.
-  api_ip = try(module.apps.control_static_ip, null)
-  tags   = local.tags
+  tags                = local.tags
 }
 
 module "data" {
@@ -100,12 +97,10 @@ module "apps" {
   location                       = var.location
   resource_group_name            = azurerm_resource_group.this.name
   registry_name                  = "crproofline${var.suffix}"
-  sandbox_location               = var.sandbox_location
   image_tag                      = var.image_tag
   worker_replicas                = var.worker_replicas
   log_analytics_workspace_id     = module.monitoring.log_analytics_workspace_id
-  control_subnet_id              = module.network.control_subnet_id
-  sandbox_subnet_id              = module.network.sandbox_subnet_id
+  subnet_id                      = module.network.subnet_id
   control_identity_id            = module.security.control_identity_id
   control_identity_principal     = module.security.control_identity_principal
   control_identity_client_id     = module.security.control_identity_client_id

@@ -1,6 +1,5 @@
 variable "prefix" { type = string }
 variable "location" { type = string }
-variable "sandbox_location" { type = string }
 variable "resource_group_name" { type = string }
 variable "registry_name" { type = string }
 variable "image_tag" {
@@ -13,8 +12,7 @@ variable "worker_replicas" {
   default = 0
 }
 variable "log_analytics_workspace_id" { type = string }
-variable "control_subnet_id" { type = string }
-variable "sandbox_subnet_id" { type = string }
+variable "subnet_id" { type = string }
 variable "control_identity_id" { type = string }
 variable "control_identity_principal" { type = string }
 variable "control_identity_client_id" { type = string }
