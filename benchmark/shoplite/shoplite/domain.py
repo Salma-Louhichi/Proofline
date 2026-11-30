@@ -194,8 +194,7 @@ class Shop:
         if category:
             items = [p for p in items if p.category.casefold() == category.casefold()]
         if query:
-            needle = query.casefold()
-            items = [p for p in items if needle in p.name.casefold()]
+            items = [p for p in items if query in p.name]
         start = (page - 1) * page_size
         return items[start : start + page_size], len(items)
 
