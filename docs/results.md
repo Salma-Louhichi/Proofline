@@ -42,3 +42,25 @@ What this does and does not show:
   are what the rerun and triage steps exist to catch.
 - Uncovered criteria are the UI-only ones (AC-02.4, AC-09.5, …), which the
   API-only MVP plans but does not run.
+
+## 2026-11-30: v0.2.0 engine, resumed run (`author.v2`)
+
+Same model and benchmark, run through the new engine with the Author using MCP
+tools (`author.v2`), and restarted mid-authoring with `docker compose restart
+worker`.
+
+| Configuration | Bugs found | False alarms | Validity | Coverage | $ per run | Minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| gpt-5-mini, `author.v2`, resumed once | 7 / 8 | 3 | 30/33 (91%) | 30/37 | $0.083 | 2.6 |
+
+Full report: [gpt-5-mini-author-v2-resumed](results/2026-11-30/gpt-5-mini-author-v2-resumed.md).
+
+- The miss (B08, unknown product returns 500) is a planning decision, not an
+  authoring one: AC-04.2 names both an API 404 and a UI error page, and this
+  time the Planner typed its case as `ui`, which the API-only MVP does not run.
+  In the first run it was typed `api` and caught B08. UI tests (week 4) cover
+  it either way; a planner rule to split mixed criteria into one API and one UI
+  case is noted for `planner.v2`.
+- Two runs of the same configuration gave 8/8 and 7/8: single runs are noisy.
+  The weekly benchmark (week 6) will report the mean and spread over several
+  runs.

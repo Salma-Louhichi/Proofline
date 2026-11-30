@@ -155,3 +155,50 @@ async def test_bench_scoring_against_real_bug_containers(repo_root: Path, tmp_pa
     assert score.false_alarms == 0
     assert by_id["B07"].detecting == ["test_smoke::test_discount_rounds_half_up"]
     assert not by_id["B01"].detected  # the smoke suite never buys two of anything
+
+
+async def test_engine_through_stdio_mcp_servers_and_real_sandbox(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Planner/Author are scripted; everything else is real: MCP subprocesses,
+    the runner image, the internal network and ShopLite."""
+    from fakes import ScriptedLLM, new_run
+    from proofline.guardrails.targets import TargetRegistry
+    from proofline.llm.client import FakeLLMClient
+    from proofline.orchestrator.engine import Engine, StdioToolServers
+    from proofline.orchestrator.states import RunState
+    from proofline.storage.repo import Repository, make_engine
+
+    plan = {"cases": [{"id": "TC-001", "story_id": "US-08", "criterion_id": "AC-08.3",
+                       "title": "rounding", "type": "api", "priority": "high",
+                       "steps": ["s"], "expected": "200"}]}  # fmt: skip
+    source = (
+        "def test_tc001_rounding(api):\n"
+        "    api.post('/api/test/reset')\n"
+        "    t = api.post('/api/auth/login', json={'email': 'alice@shoplite.test',"
+        " 'password': 'alice-pass-123'}).json()['access_token']\n"
+        "    h = {'Authorization': f'Bearer {t}'}\n"
+        "    api.post('/api/cart/items', json={'product_id': 3, 'quantity': 1}, headers=h)\n"
+        "    cart = api.post('/api/cart/discount', json={'code': 'SAVE10'}, headers=h).json()\n"
+        "    assert cart['discount_cents'] == 200\n"
+    )
+    steps = [
+        plan,
+        FakeLLMClient.tool_call("search_specs", query="discount rounding"),
+        FakeLLMClient.tool_call("write_test", path="test_us08.py", content=source),
+        FakeLLMClient.tool_call("check_tests"),
+        '{"files": [{"path": "test_us08.py", "case_ids": ["TC-001"]}]}',
+    ]
+    repo = Repository(make_engine(f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"))
+    await repo.create_schema()
+    registry = TargetRegistry.load(repo_root / "targets.yaml")
+    engine = Engine(repo=repo, registry=registry, runs_dir=tmp_path / "runs",
+                    llm_factory=ScriptedLLM(steps), servers=StdioToolServers(repo_root / "targets.yaml"))  # fmt: skip
+    run_id = await new_run(repo, registry)
+    run = await engine.drive(run_id)
+    await repo.engine.dispose()
+
+    assert run.state == RunState.COMPLETED, run.stop_reason
+    assert run.execution is not None
+    assert run.execution["summary"]["passed"] == 1
+    assert "1 of 37 acceptance criteria" in (run.report or "")

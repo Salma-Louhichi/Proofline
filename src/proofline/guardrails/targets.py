@@ -8,15 +8,13 @@ read-only: the sandbox refuses every request except GET, HEAD and OPTIONS.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Self
+from pathlib import Path
+from typing import Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from proofline.guardrails import PolicyViolation
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -37,6 +35,8 @@ class Target(BaseModel):
         description="True only for disposable environments where writes and deletes are safe.",
     )
     description: str = ""
+    stories: Path | None = Field(default=None, description="User stories (YAML) for this app.")
+    openapi: Path | None = Field(default=None, description="OpenAPI document (JSON).")
 
     @field_validator("name")
     @classmethod
@@ -86,8 +86,20 @@ class TargetRegistry(BaseModel):
 
     @classmethod
     def load(cls, path: Path) -> Self:
+        """Relative stories/openapi paths are resolved against the targets file's folder."""
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        return cls.model_validate(data)
+        registry = cls.model_validate(data)
+        base = path.resolve().parent
+        registry.targets = [
+            t.model_copy(
+                update={
+                    "stories": base / t.stories if t.stories else None,
+                    "openapi": base / t.openapi if t.openapi else None,
+                }
+            )
+            for t in registry.targets
+        ]
+        return registry
 
     def get(self, name: str) -> Target:
         for target in self.targets:

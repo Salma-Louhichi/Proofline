@@ -10,7 +10,7 @@
 
 Unconfirmed: each failure is a product bug, a test bug, flakiness or an environment problem until triage (reruns, then the Triage Analyst) decides.
 
-- **us11.test_us11_cancel_order::test_tc030_cancelling_pending_order_returns_items_to_stock** (AC-11.1 · Cancelling a pending order sets status to cancelled and returns items to stock)  
+- **us11.test_us11_cancel_order::test_tc030_cancelling_pending_order_returns_items_to_stock** (AC-11.1 · Cancelling a pending order sets status to cancelled and returns items to stock)
   `AssertionError: AC-11.1: product stock restored by order quantity assert 25 == (25 + 2)`
 
 ## Requirement coverage

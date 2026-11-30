@@ -6,6 +6,37 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
+Runs are now durable: a persisted state machine, a worker with leases, a REST
+API and MCP tool servers. A run restarted mid-authoring resumed on a new
+worker and completed.
+
+### Added
+
+- Persisted run state machine (queued → planning → authoring → executing →
+  reporting → completed, or failed / cancelled / stopped) with an audit trail;
+  SQLAlchemy 2 async models and Alembic migrations, on PostgreSQL or SQLite.
+- Engine with resumable, idempotent steps; spend persisted per LLM call and
+  budgets carried across resumes.
+- Worker with leases and heartbeats, graceful handover on SIGTERM, recovery
+  after a crash, cancel with container clean-up.
+- REST API (FastAPI) with bearer-token auth: create, list, inspect, results,
+  report, cancel.
+- MCP servers: `runner-mcp` (author mode: `write_test`, `check_tests`; executor
+  mode: `run_tests`) and `specs-mcp` (`search_specs` with BM25, `get_story`,
+  `get_openapi`). Agents use tools only through MCP; tool processes never
+  receive LLM credentials.
+- Prompt `author.v2` (adds the specs tools).
+- Docker image for the API and worker; compose now runs PostgreSQL, the API
+  (port 8090) and a worker.
+- Docs: architecture (components, state diagram, crash safety), ADR-005,
+  ADR-006, security model updates.
+
+### Removed
+
+- The in-memory MVP pipeline (`pipeline.py`), replaced by the engine.
+
 ## [0.1.0] - 2026-11-30
 
 The MVP: API tests generated from user stories, run in the sandbox, reported
@@ -47,5 +78,6 @@ with cost. gpt-5-mini found 8 of 8 seeded bugs for $0.09 per run.
   pre-commit, GitHub Actions CI, pip-audit, gitleaks.
 - Docs: PRD, security model, roadmap, ADR-001 to ADR-003.
 
-[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.1.0

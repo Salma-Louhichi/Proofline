@@ -2,16 +2,48 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from proofline.pipeline import RunOutcome, case_id_of, failures
-from proofline.runner.models import CaseResult, Outcome
+from proofline.runner.models import CaseResult, Outcome, SandboxResult
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
+    from proofline.agents.planner import TestPlan
     from proofline.specs import StorySet
 
 _ICON = {Outcome.PASSED: "✅", Outcome.FAILED: "❌", Outcome.ERROR: "⚠️", Outcome.SKIPPED: "⏭️"}
+_CASE_IN_NAME = re.compile(r"test_tc(\d{3})", re.IGNORECASE)
+
+
+@dataclass
+class ReportData:
+    run_id: str
+    target: str
+    model: str
+    state: str
+    stop_reason: str | None = None
+    cost_usd: float = 0.0
+    cost_by_agent: dict[str, float] = field(default_factory=dict)
+    llm_calls: int = 0
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    plan: TestPlan | None = None
+    files: list[str] = field(default_factory=list)
+    author_failures: dict[str, str] = field(default_factory=dict)
+    execution: SandboxResult | None = None
+
+
+def case_id_of(test: CaseResult) -> str | None:
+    match = _CASE_IN_NAME.search(test.name)
+    return f"TC-{match.group(1)}" if match else None
+
+
+def failures(execution: SandboxResult) -> list[CaseResult]:
+    return [c for c in execution.cases if c.outcome in (Outcome.FAILED, Outcome.ERROR)]
 
 
 def _one_line(text: str | None, limit: int = 160) -> str:
@@ -19,28 +51,27 @@ def _one_line(text: str | None, limit: int = 160) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
-def render(outcome: RunOutcome, stories: StorySet) -> str:
-    r = outcome.record
+def render(data: ReportData, stories: StorySet) -> str:
     lines = [
-        f"# Proofline run {r.run_id}",
+        f"# Proofline run {data.run_id}",
         "",
-        f"- Target: `{r.target}` · model `{r.model}` · status **{r.status}**"
-        + (f" ({r.stop_reason})" if r.stop_reason else ""),
-        f"- Cost: **${r.cost_usd:.4f}** in {r.llm_calls} LLM calls ("
-        + ", ".join(f"{a} ${c:.4f}" for a, c in sorted(r.cost_by_agent.items()))
+        f"- Target: `{data.target}` · model `{data.model}` · status **{data.state}**"
+        + (f" ({data.stop_reason})" if data.stop_reason else ""),
+        f"- Cost: **${data.cost_usd:.4f}** in {data.llm_calls} LLM calls ("
+        + ", ".join(f"{a} ${c:.4f}" for a, c in sorted(data.cost_by_agent.items()))
         + ")",
     ]
-    if r.finished_at:
-        minutes = (r.finished_at - r.started_at).total_seconds() / 60
+    if data.started_at and data.finished_at:
+        minutes = (data.finished_at - data.started_at).total_seconds() / 60
         lines.append(f"- Duration: {minutes:.1f} min")
-    plan, execution = outcome.plan, outcome.execution
+    plan, execution = data.plan, data.execution
     if plan is None:
         return "\n".join(lines) + "\n"
     lines.append(
-        f"- Plan: {len(plan.cases)} test cases; tests authored in {len(r.authored_files)} modules"
+        f"- Plan: {len(plan.cases)} test cases; tests authored in {len(data.files)} modules"
     )
-    if r.author_failures:
-        lines.append(f"- Authoring failed for: {', '.join(sorted(r.author_failures))}")
+    if data.author_failures:
+        lines.append(f"- Authoring failed for: {', '.join(sorted(data.author_failures))}")
 
     results: dict[str, list[CaseResult]] = defaultdict(list)
     if execution is not None:
@@ -69,24 +100,23 @@ def render(outcome: RunOutcome, stories: StorySet) -> str:
         where = f"{case.criterion_id} · {case.title}" if case else "no matching test case"
         lines.append(f"- **{test.node_id}** ({where})  \n  `{_one_line(test.message)}`")
 
-    lines += [
-        "",
-        "## Requirement coverage",
-        "",
-        "| Criterion | Cases | Result |",
-        "| --- | --- | --- |",
-    ]
     covered = 0
+    rows = []
     for criterion_id, criterion in stories.criteria.items():
         cases = [c for c in plan.cases if c.criterion_id == criterion_id]
         outcomes = [t.outcome for c in cases for t in results.get(c.id, [])]
         if any(o is Outcome.PASSED for o in outcomes):
             covered += 1
         icons = " ".join(_ICON[o] for o in outcomes) or ("not run" if cases else "**no case**")
-        lines.append(f"| {criterion_id} {_one_line(criterion.text, 70)} | {len(cases)} | {icons} |")
-    total = len(stories.criteria)
-    lines.insert(
-        lines.index("## Requirement coverage") + 1,
-        f"\n{covered} of {total} acceptance criteria have at least one passing test.",
-    )
+        rows.append(f"| {criterion_id} {_one_line(criterion.text, 70)} | {len(cases)} | {icons} |")
+    lines += [
+        "",
+        "## Requirement coverage",
+        "",
+        f"{covered} of {len(stories.criteria)} acceptance criteria have at least one passing test.",
+        "",
+        "| Criterion | Cases | Result |",
+        "| --- | --- | --- |",
+        *rows,
+    ]
     return "\n".join(lines) + "\n"

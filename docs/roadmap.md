@@ -27,12 +27,12 @@ Done when: one command finds at least 3 of the 8 seeded API bugs. ✅ 8 of 8 wit
 
 ## Week 3 (15–21 Dec): orchestrator, state and MCP
 
-- [ ] State machine persisted in PostgreSQL (Alembic), resume after crash, cancel
-- [ ] FastAPI REST API: create run, get run, list results, cancel
-- [ ] `runner-mcp` and `specs-mcp`; agents call tools only through MCP
+- [x] State machine persisted in PostgreSQL (Alembic), resume after crash, cancel
+- [x] FastAPI REST API: create run, get run, list results, cancel
+- [x] `runner-mcp` and `specs-mcp`; agents call tools only through MCP
 - [x] Fake LLM client replaying scripted tool calls for unit tests (done in week 2)
 
-Done when: a run survives `docker compose restart` and finishes.
+Done when: a run survives `docker compose restart` and finishes. ✅ Released by the old worker, resumed 2 s later, completed ($0.083).
 
 ## Week 4 (22–28 Dec): UI testing with the browser
 

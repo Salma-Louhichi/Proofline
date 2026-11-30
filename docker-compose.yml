@@ -1,6 +1,17 @@
-# `docker compose up` starts ShopLite on http://localhost:8000.
-# `docker compose build` also builds the sandboxed runner image.
+# `docker compose up -d` starts ShopLite, PostgreSQL, the Proofline API and a worker.
+# `docker compose --profile build-only build runner` builds the sandbox runner image.
+# Secrets come from .env (see .env.example): PROOFLINE_API_TOKEN and the LLM settings.
 name: proofline
+
+x-proofline: &proofline
+  build: .
+  image: proofline:dev
+  environment: &proofline-env
+    PROOFLINE_DATABASE_URL: postgresql+asyncpg://proofline:${POSTGRES_PASSWORD:-proofline-dev}@postgres:5432/proofline
+    PROOFLINE_TARGETS_FILE: /app/targets.yaml
+  depends_on:
+    postgres:
+      condition: service_healthy
 
 services:
   shoplite:
@@ -18,7 +29,64 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # Built here, but started by Proofline per test batch (`proofline sandbox run`).
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: proofline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-proofline-dev}  # local only; no port is published
+      POSTGRES_DB: proofline
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proofline -d proofline"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # REST API: http://localhost:8090/docs (override with PROOFLINE_API_PORT). Holds no LLM credentials.
+  api:
+    <<: *proofline
+    command: ["sh", "-c", "proofline db upgrade && proofline api --host 0.0.0.0 --port 8080"]
+    environment:
+      <<: *proofline-env
+      PROOFLINE_API_TOKEN: ${PROOFLINE_API_TOKEN:?set PROOFLINE_API_TOKEN in .env}
+      # The API records which model a run will use; only the worker holds the key.
+      PROOFLINE_LLM_MODEL: ${PROOFLINE_LLM_MODEL:-gpt-5-mini}
+    ports:
+      - "127.0.0.1:${PROOFLINE_API_PORT:-8090}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=2)"]
+      interval: 3s
+      retries: 20
+
+  # Worker: drives runs. It talks to the host's Docker daemon to start sandbox
+  # containers, which makes it as privileged as root on the host (docs/security.md).
+  # runs/ is mounted at the same absolute path as on the host so the paths it
+  # hands to `docker run --mount` are valid host paths.
+  worker:
+    <<: *proofline
+    command: ["proofline", "worker"]
+    user: root
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *proofline-env
+      PROOFLINE_RUNS_DIR: ${PWD}/runs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PWD}/runs:${PWD}/runs
+    stop_grace_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy  # the API applies migrations first
+
+  # Built here, but started by Proofline per test batch.
   runner:
     build:
       context: .
@@ -32,3 +100,6 @@ networks:
   sandbox:
     name: proofline-sandbox
     internal: true
+
+volumes:
+  pgdata:

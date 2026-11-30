@@ -154,3 +154,21 @@ async def run_in_sandbox(request: SandboxRequest, docker: str = "docker") -> San
         log_tail=output[-LOG_TAIL_CHARS:],
         network_violations=_count_lines(request.artifacts_dir / "network-violations.jsonl"),
     )
+
+
+async def reap_containers(run_id: str, docker: str = "docker") -> int:
+    """Remove every sandbox container a run left behind (after a cancel or a crash)."""
+    proc = await asyncio.create_subprocess_exec(
+        docker, "ps", "-aq", "--filter", "label=proofline.run=true",
+        "--filter", f"name={container_name(run_id)}",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )  # fmt: skip
+    out, _ = await proc.communicate()
+    ids = out.decode().split()
+    if ids:
+        rm = await asyncio.create_subprocess_exec(
+            docker, "rm", "-f", *ids,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )  # fmt: skip
+        await rm.wait()
+    return len(ids)

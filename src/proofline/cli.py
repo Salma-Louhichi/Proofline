@@ -17,7 +17,7 @@ from proofline.bench.bugs import BugCatalog, check_bug, check_clean, create_bran
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import TargetRegistry
-from proofline.runner.models import Outcome, SandboxResult
+from proofline.runner.models import Outcome
 from proofline.runner.sandbox import SandboxLimits, SandboxRequest, run_in_sandbox
 
 app = typer.Typer(help="Proofline: QA agents that prove what they find.", no_args_is_help=True)
@@ -153,85 +153,125 @@ def bench_branches(
         console.print(f"{bug.branch}")
 
 
+runs_app = typer.Typer(help="Inspect and cancel runs in the database.", no_args_is_help=True)
+db_app = typer.Typer(help="Database schema.", no_args_is_help=True)
+app.add_typer(runs_app, name="runs")
+app.add_typer(db_app, name="db")
+
+
 @app.command()
 def run(
     target: Annotated[str, typer.Option("--target", "-t", help="Registered target name.")],
-    stories: Annotated[Path, typer.Option(exists=True, dir_okay=False)] = Path(
-        "benchmark/shoplite/stories.yaml"
-    ),
-    openapi: Annotated[Path, typer.Option(exists=True, dir_okay=False)] = Path(
-        "benchmark/shoplite/openapi.json"
-    ),
     max_usd: Annotated[float | None, typer.Option(help="Dollar cap for this run.")] = None,
+    model: Annotated[str | None, typer.Option(help="Model (deployment) name.")] = None,
 ) -> None:
-    """Plan, write and run API tests for TARGET from user stories and an OpenAPI spec."""
-    from proofline.llm.budget import Budget, BudgetLimits
-    from proofline.llm.client import OpenAICompatibleClient
-    from proofline.pipeline import run_pipeline
-    from proofline.report import render
-    from proofline.specs import StorySet, condense_openapi, load_openapi
+    """Create a run and drive it here until it finishes (no separate worker needed)."""
+    from proofline.orchestrator.runconfig import RunOptions, build_run_config
+    from proofline.wiring import build_app
 
-    settings = Settings()
+    async def main() -> str:
+        state = await build_app()
+        try:
+            config = build_run_config(
+                state.registry.get(target), state.settings, RunOptions(max_usd=max_usd, model=model)
+            )
+            created = await state.repo.create_run(target, config)
+            console.print(f"Run {created.id}: {target} with {config['model']}…")
+            await state.worker().run_once(created.id)
+            finished = await state.repo.get_run(created.id)
+            if finished.report:
+                console.print(finished.report)
+            console.print(
+                f"Run {finished.id} {finished.state}"
+                + (f" ({finished.stop_reason})" if finished.stop_reason else "")
+                + f" · ${finished.cost_usd:.4f} · {state.settings.runs_dir / finished.id}"
+            )
+            return finished.state
+        finally:
+            await state.close()
+
     try:
-        registered = TargetRegistry.load(settings.targets_file).get(target)
+        final = asyncio.run(main())
     except PolicyViolation as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(2) from exc
-    budget = Budget(
-        BudgetLimits(
-            max_usd=max_usd or settings.max_usd_per_run,
-            max_seconds=settings.max_minutes_per_run * 60,
-            max_tool_calls_per_turn=settings.max_tool_calls_per_turn,
-        )
-    )
-    client = OpenAICompatibleClient(
-        base_url=settings.llm_base_url,
-        api_key=settings.llm_api_key.get_secret_value(),
-        model=settings.llm_model,
-        budget=budget,
-        temperature=settings.llm_temperature,
-        reasoning_effort=settings.llm_reasoning_effort,
-        max_output_tokens=settings.llm_max_output_tokens,
-    )
-    run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-    run_dir = settings.runs_dir / run_id
-    batch = 0
+    raise typer.Exit(0 if final == "completed" else 1)
 
-    async def sandbox(tests_dir: Path, args: list[str]) -> SandboxResult:
-        nonlocal batch
-        batch += 1
-        request = SandboxRequest(
-            tests_dir=tests_dir,
-            artifacts_dir=run_dir / "artifacts" / f"batch-{batch:03d}",
-            target=registered,
-            image=settings.runner_image,
-            network=settings.sandbox_network,
-            limits=SandboxLimits(timeout_s=settings.sandbox_timeout_s),
-            run_id=f"{run_id}-{batch:03d}",
-            pytest_args=args,
-        )
-        return await run_in_sandbox(request, docker=settings.docker_binary)
 
-    story_set = StorySet.load(stories)
-    console.print(f"Run {run_id}: planning tests for [bold]{target}[/bold] with {client.model}…")
-    outcome = asyncio.run(
-        run_pipeline(
-            run_dir=run_dir,
-            target=registered,
-            stories=story_set,
-            openapi_text=condense_openapi(load_openapi(openapi)),
-            client=client,
-            budget=budget,
-            collect=sandbox,
-            execute=sandbox,
-            parallel_authors=settings.parallel_authors,
-        )
-    )
-    report = render(outcome, story_set)
-    (run_dir / "report.md").write_text(report, encoding="utf-8")
-    console.print(report)
-    console.print(f"Report: {run_dir / 'report.md'}")
-    raise typer.Exit(0 if outcome.record.status == "completed" else 1)
+@app.command()
+def worker() -> None:
+    """Claim queued runs and drive them; resumes runs whose worker died."""
+    import signal
+
+    from proofline.wiring import build_app
+
+    async def main() -> None:
+        state = await build_app()
+        w = state.worker()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, w.stop)
+        console.print(f"worker {w.owner} polling {state.settings.database_url.split('@')[-1]}")
+        try:
+            await w.run_forever()
+        finally:
+            await state.close()
+
+    asyncio.run(main())
+
+
+@app.command()
+def api(
+    host: Annotated[str, typer.Option()] = "127.0.0.1",
+    port: Annotated[int, typer.Option()] = 8090,
+) -> None:
+    """Serve the REST API (docs at /docs)."""
+    import uvicorn
+
+    from proofline.api.app import create_app
+
+    uvicorn.run(create_app(), host=host, port=port)
+
+
+@db_app.command("upgrade")
+def db_upgrade() -> None:
+    """Apply database migrations."""
+    from proofline.storage.migrate import upgrade
+
+    settings = Settings()
+    upgrade(settings.database_url)
+    console.print("database is up to date")
+
+
+@runs_app.command("list")
+def runs_list(limit: Annotated[int, typer.Option()] = 20) -> None:
+    """Recent runs."""
+    from proofline.wiring import build_app
+
+    async def main() -> None:
+        state = await build_app()
+        table = Table("id", "target", "state", "cost", "created", "reason")
+        for r in await state.repo.list_runs(limit):
+            table.add_row(r.id, r.target, r.state, f"${r.cost_usd:.4f}",
+                          f"{r.created_at:%Y-%m-%d %H:%M}", r.stop_reason or "")  # fmt: skip
+        console.print(table)
+        await state.close()
+
+    asyncio.run(main())
+
+
+@runs_app.command("cancel")
+def runs_cancel(run_id: str) -> None:
+    """Ask the worker driving RUN_ID to stop it."""
+    from proofline.wiring import build_app
+
+    async def main() -> None:
+        state = await build_app()
+        run_row = await state.repo.request_cancel(run_id)
+        console.print(f"{run_id}: cancel requested (state {run_row.state})")
+        await state.close()
+
+    asyncio.run(main())
 
 
 @bench_app.command("score")
@@ -241,12 +281,13 @@ def bench_score(
     only: Annotated[list[str] | None, typer.Option(help="Bug ids to score.")] = None,
 ) -> None:
     """Replay RUN_DIR's generated tests against the clean app and every seeded bug."""
+    suite = run_dir / "suite" if (run_dir / "suite").is_dir() else run_dir / "generated_tests"
     from proofline.bench.score import score_suite
 
     settings = Settings()
     score = asyncio.run(
         score_suite(
-            suite=run_dir / "generated_tests",
+            suite=suite,
             bench_dir=bench_dir,
             artifacts=run_dir / "bench",
             network=settings.sandbox_network,

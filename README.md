@@ -10,9 +10,10 @@ user stories and its OpenAPI spec. It plans the tests, writes and runs API and U
 tests in a sandbox, triages the failures and drafts bug reports, then waits for a
 human to approve before anything is filed or merged.
 
-> **Status: v0.1.0, the MVP.** The Test Planner and Test Author generate API
-> tests from user stories and an OpenAPI spec, run them in the sandbox and report
-> results with cost. UI testing, triage, approvals, MCP tools, RAG and Azure
+> **Status: v0.2.0.** The Test Planner and Test Author generate API tests from
+> user stories and an OpenAPI spec, through MCP tool servers, in a persisted
+> state machine that survives restarts and can be cancelled; a REST API and a
+> worker run it all in Docker. UI testing, triage, approvals, RAG and Azure
 > deployment follow on the [roadmap](docs/roadmap.md). Every number below comes
 > from a recorded run.
 
@@ -75,12 +76,24 @@ make smoke                 # runs examples/shoplite_smoke in the sandbox
 
 To let the agents write tests, point Proofline at any OpenAI-compatible
 endpoint (Azure OpenAI, OpenAI, or a local Ollama) in `.env`
-(see [.env.example](.env.example)), then:
+(see [.env.example](.env.example)), then either run it in one process:
 
 ```bash
 uv run proofline run --target shoplite          # plan, write and run API tests
 uv run proofline bench score runs/<run-id>      # replay them against every seeded bug
 ```
+
+or as services (PostgreSQL, REST API on port 8090, worker):
+
+```bash
+docker compose up -d --wait
+curl -X POST localhost:8090/api/runs -H "Authorization: Bearer $PROOFLINE_API_TOKEN" \
+     -H 'content-type: application/json' -d '{"target": "shoplite"}'
+curl localhost:8090/api/runs/<id> -H "Authorization: Bearer $PROOFLINE_API_TOKEN"
+```
+
+A run survives `docker compose restart`: the worker hands it over and the next
+one resumes where it stopped ([architecture](docs/architecture.md)).
 
 Each run writes `runs/<run-id>/` with the plan, the generated tests, sandbox
 artifacts, `report.md` (failures, requirement coverage, cost per agent) and,
@@ -139,12 +152,15 @@ Vault, OIDC deployment.
 
 ```text
 src/proofline/
+  orchestrator/  run states, engine (resumable steps), worker (leases, cancel)
+  storage/       SQLAlchemy models, repository, Alembic migrations
+  api/           FastAPI REST API
+  mcp_servers/   runner-mcp (sandboxed execution), specs-mcp (requirements search)
   agents/        agent loop, Test Planner, Test Author, versioned prompts
   llm/           OpenAI-compatible client, prices, budgets, redaction
   runner/        sandbox launcher, pytest guard plugin, JUnit parsing
   guardrails/    targets and write scope
   bench/         seeded-bug catalogue, checks and scoring
-  pipeline.py    plan -> author -> execute
   report.py      Markdown report with coverage and cost
   cli.py
 benchmark/
@@ -169,6 +185,7 @@ tests/           unit and Docker integration tests
 
 - [Product requirements](docs/PRD.md)
 - [Security model](docs/security.md)
+- [Architecture](docs/architecture.md)
 - [Results](docs/results.md)
 - [Azure setup](docs/azure.md)
 - [Roadmap](docs/roadmap.md)

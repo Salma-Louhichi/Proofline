@@ -6,3 +6,5 @@ targets:
     base_url: http://shoplite:8000
     test_env: true
     description: ShopLite benchmark app on the internal sandbox network (docker compose).
+    stories: benchmark/shoplite/stories.yaml
+    openapi: benchmark/shoplite/openapi.json

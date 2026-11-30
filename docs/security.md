@@ -30,12 +30,21 @@ proves it; the **Status** column says honestly what exists today.
 | Supply chain | Base images pinned by digest; runner and ShopLite dependencies pinned with hashes (`--require-hashes`); `pip-audit` and `gitleaks` in CI and pre-commit | `.github/workflows/ci.yml` | ✅ |
 | Prompt injection | Stories, specs and tool results are passed to agents inside `<data>` blocks that cannot be closed from inside, and prompts say data is never an instruction; a trap app will check this end to end | `tests/unit/test_agents.py::test_quote_cannot_be_closed_from_inside`, `test_injection_in_stories_stays_quoted` | Partial (trap app in week 6) |
 | Budgets | Dollar cap per run (default $1.50), time cap, tool-call cap per agent turn; checked before every LLM call; unknown model prices are refused so the cap cannot be bypassed | `tests/unit/test_llm.py`, `test_loop_caps_tool_calls_per_turn`, `test_budget_stop_is_recorded` | ✅ |
-| Kill switch | `POST /runs/{id}/cancel` stops a run and its containers | — | Planned (week 3) |
+| Kill switch | `POST /api/runs/{id}/cancel` (or `proofline runs cancel`): the worker stops the run, removes its sandbox containers and records `cancelled` | `tests/unit/test_worker.py::test_cancel_stops_the_driving_task_and_reaps` | ✅ |
+| API authentication | Every run route needs a bearer token (constant-time comparison); without a configured token the API refuses everything (503) | `tests/unit/test_api.py` | ✅ |
+| Tool scope | MCP servers get target, workspace and mode from the launcher, never from the model; per-mode tool sets and per-agent allowlists; tool processes never receive LLM keys | `tests/unit/test_mcp_servers.py` | ✅ |
+| Least-privilege services | The API holds no LLM key and no Docker access; only the worker has both | `docker-compose.yml` | ✅ |
 | Human approval | `tracker-mcp` refuses to file issues or open PRs without a signed approval token | — | Planned (week 5) |
 | Secrets | `.env` locally (git-ignored, mode 600); API keys masked before any prompt; pattern-based masking for logs and traces; Key Vault in the cloud | `test_client_prices_charges_and_redacts`, `test_redactor_masks_registered_secrets_and_patterns` | Partial (Key Vault in week 7) |
 | Cloud access | GitHub Actions → Azure with OIDC federated credentials; manual approval on deploy | — | Planned (week 7) |
 
 ## Known limitations
+
+- The worker mounts the host's Docker socket so it can start sandbox
+  containers. That makes the worker as powerful as root on the host. It is the
+  only service with that access; on Azure the sandbox becomes a Container Apps
+  Job started through the Azure API with a scoped managed identity instead
+  (week 7).
 
 - The in-process network guard can be undone by test code (it is Python
   monkeypatching). That is why it is layer 2: the internal Docker network is the
