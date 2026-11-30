@@ -16,20 +16,21 @@ Done when: `docker compose up` starts ShopLite and a runner can test it. ✅
 
 ## Week 2 (8–14 Dec): MVP, API tests from user stories
 
-- [ ] LLM client (Azure OpenAI or any OpenAI-compatible endpoint) with token counting and a price table
-- [ ] Test Planner and Test Author for API tests, tool-calling loop with Pydantic outputs
-- [ ] Run generated tests in the runner; Markdown report with passed, failed and cost
-- [ ] Guardrails v1: budget cap, write scope wired into the Test Author
-- [ ] README GIF; tag v0.1.0
+- [x] LLM client (Azure OpenAI or any OpenAI-compatible endpoint) with token counting and a price table
+- [x] Test Planner and Test Author for API tests, tool-calling loop with Pydantic outputs
+- [x] Run generated tests in the runner; Markdown report with passed, failed and cost
+- [x] Guardrails v1: budget cap, write scope wired into the Test Author
+- [x] Tag v0.1.0
+- [ ] README GIF (moved to week 9 with the demo video)
 
-Done when: one command finds at least 3 of the 8 seeded API bugs.
+Done when: one command finds at least 3 of the 8 seeded API bugs. ✅ 8 of 8 with gpt-5-mini, $0.09 per run.
 
 ## Week 3 (15–21 Dec): orchestrator, state and MCP
 
 - [ ] State machine persisted in PostgreSQL (Alembic), resume after crash, cancel
 - [ ] FastAPI REST API: create run, get run, list results, cancel
 - [ ] `runner-mcp` and `specs-mcp`; agents call tools only through MCP
-- [ ] Fake LLM client replaying scripted tool calls for unit tests
+- [x] Fake LLM client replaying scripted tool calls for unit tests (done in week 2)
 
 Done when: a run survives `docker compose restart` and finishes.
 

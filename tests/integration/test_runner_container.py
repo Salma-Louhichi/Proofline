@@ -140,3 +140,18 @@ async def test_per_test_timeout_fails_only_that_test(tmp_path: Path) -> None:
     )
     outcomes = {c.name: c.outcome for c in result.cases}
     assert outcomes == {"test_slow": Outcome.FAILED, "test_fast": Outcome.PASSED}
+
+
+async def test_bench_scoring_against_real_bug_containers(repo_root: Path, tmp_path: Path) -> None:
+    from proofline.bench.score import score_suite
+
+    suite = tmp_path / "suite"
+    shutil.copytree(repo_root / "examples" / "shoplite_smoke", suite)
+    score = await score_suite(
+        suite=suite, bench_dir=repo_root / "benchmark", artifacts=tmp_path / "bench",
+        only=["B01", "B07"],
+    )  # fmt: skip
+    by_id = {b.variant: b for b in score.bugs}
+    assert score.false_alarms == 0
+    assert by_id["B07"].detecting == ["test_smoke::test_discount_rounds_half_up"]
+    assert not by_id["B01"].detected  # the smoke suite never buys two of anything

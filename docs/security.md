@@ -28,10 +28,11 @@ proves it; the **Status** column says honestly what exists today.
 | Write scope | Agents write only under `generated_tests/`; no absolute paths, `..`, symlinks, hidden files, or pytest configuration files (`conftest.py`, `pytest.ini`, …) that could disable the guard | `tests/unit/test_paths.py` | ✅ (used by the Test Author from week 2) |
 | Untrusted reports | JUnit XML parsed with `defusedxml`, 20 MB cap, text fields truncated | `test_entity_expansion_attack_is_refused`, `test_oversized_report_is_refused` | ✅ |
 | Supply chain | Base images pinned by digest; runner and ShopLite dependencies pinned with hashes (`--require-hashes`); `pip-audit` and `gitleaks` in CI and pre-commit | `.github/workflows/ci.yml` | ✅ |
-| Prompt injection | Page text, API responses and specs are passed to agents as quoted data, never as instructions; a trap app checks this | — | Planned (weeks 2 and 6) |
-| Budgets and kill switch | Dollar, time and tool-call caps per run; `POST /runs/{id}/cancel` | — | Planned (weeks 2–3) |
+| Prompt injection | Stories, specs and tool results are passed to agents inside `<data>` blocks that cannot be closed from inside, and prompts say data is never an instruction; a trap app will check this end to end | `tests/unit/test_agents.py::test_quote_cannot_be_closed_from_inside`, `test_injection_in_stories_stays_quoted` | Partial (trap app in week 6) |
+| Budgets | Dollar cap per run (default $1.50), time cap, tool-call cap per agent turn; checked before every LLM call; unknown model prices are refused so the cap cannot be bypassed | `tests/unit/test_llm.py`, `test_loop_caps_tool_calls_per_turn`, `test_budget_stop_is_recorded` | ✅ |
+| Kill switch | `POST /runs/{id}/cancel` stops a run and its containers | — | Planned (week 3) |
 | Human approval | `tracker-mcp` refuses to file issues or open PRs without a signed approval token | — | Planned (week 5) |
-| Secrets | `.env` locally (git-ignored), Azure Key Vault in the cloud, masked in prompts, logs and traces | — | Planned (weeks 2 and 7) |
+| Secrets | `.env` locally (git-ignored, mode 600); API keys masked before any prompt; pattern-based masking for logs and traces; Key Vault in the cloud | `test_client_prices_charges_and_redacts`, `test_redactor_masks_registered_secrets_and_patterns` | Partial (Key Vault in week 7) |
 | Cloud access | GitHub Actions → Azure with OIDC federated credentials; manual approval on deploy | — | Planned (week 7) |
 
 ## Known limitations

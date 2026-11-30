@@ -17,7 +17,7 @@ from proofline.bench.bugs import BugCatalog, check_bug, check_clean, create_bran
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import TargetRegistry
-from proofline.runner.models import Outcome
+from proofline.runner.models import Outcome, SandboxResult
 from proofline.runner.sandbox import SandboxLimits, SandboxRequest, run_in_sandbox
 
 app = typer.Typer(help="Proofline: QA agents that prove what they find.", no_args_is_help=True)
@@ -151,3 +151,110 @@ def bench_branches(
     create_branches(catalog, Path.cwd(), bench_dir / "bugs", base=base)
     for bug in catalog.bugs:
         console.print(f"{bug.branch}")
+
+
+@app.command()
+def run(
+    target: Annotated[str, typer.Option("--target", "-t", help="Registered target name.")],
+    stories: Annotated[Path, typer.Option(exists=True, dir_okay=False)] = Path(
+        "benchmark/shoplite/stories.yaml"
+    ),
+    openapi: Annotated[Path, typer.Option(exists=True, dir_okay=False)] = Path(
+        "benchmark/shoplite/openapi.json"
+    ),
+    max_usd: Annotated[float | None, typer.Option(help="Dollar cap for this run.")] = None,
+) -> None:
+    """Plan, write and run API tests for TARGET from user stories and an OpenAPI spec."""
+    from proofline.llm.budget import Budget, BudgetLimits
+    from proofline.llm.client import OpenAICompatibleClient
+    from proofline.pipeline import run_pipeline
+    from proofline.report import render
+    from proofline.specs import StorySet, condense_openapi, load_openapi
+
+    settings = Settings()
+    try:
+        registered = TargetRegistry.load(settings.targets_file).get(target)
+    except PolicyViolation as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from exc
+    budget = Budget(
+        BudgetLimits(
+            max_usd=max_usd or settings.max_usd_per_run,
+            max_seconds=settings.max_minutes_per_run * 60,
+            max_tool_calls_per_turn=settings.max_tool_calls_per_turn,
+        )
+    )
+    client = OpenAICompatibleClient(
+        base_url=settings.llm_base_url,
+        api_key=settings.llm_api_key.get_secret_value(),
+        model=settings.llm_model,
+        budget=budget,
+        temperature=settings.llm_temperature,
+        reasoning_effort=settings.llm_reasoning_effort,
+        max_output_tokens=settings.llm_max_output_tokens,
+    )
+    run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    run_dir = settings.runs_dir / run_id
+    batch = 0
+
+    async def sandbox(tests_dir: Path, args: list[str]) -> SandboxResult:
+        nonlocal batch
+        batch += 1
+        request = SandboxRequest(
+            tests_dir=tests_dir,
+            artifacts_dir=run_dir / "artifacts" / f"batch-{batch:03d}",
+            target=registered,
+            image=settings.runner_image,
+            network=settings.sandbox_network,
+            limits=SandboxLimits(timeout_s=settings.sandbox_timeout_s),
+            run_id=f"{run_id}-{batch:03d}",
+            pytest_args=args,
+        )
+        return await run_in_sandbox(request, docker=settings.docker_binary)
+
+    story_set = StorySet.load(stories)
+    console.print(f"Run {run_id}: planning tests for [bold]{target}[/bold] with {client.model}…")
+    outcome = asyncio.run(
+        run_pipeline(
+            run_dir=run_dir,
+            target=registered,
+            stories=story_set,
+            openapi_text=condense_openapi(load_openapi(openapi)),
+            client=client,
+            budget=budget,
+            collect=sandbox,
+            execute=sandbox,
+            parallel_authors=settings.parallel_authors,
+        )
+    )
+    report = render(outcome, story_set)
+    (run_dir / "report.md").write_text(report, encoding="utf-8")
+    console.print(report)
+    console.print(f"Report: {run_dir / 'report.md'}")
+    raise typer.Exit(0 if outcome.record.status == "completed" else 1)
+
+
+@bench_app.command("score")
+def bench_score(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    bench_dir: Annotated[Path, typer.Option()] = BENCH_DIR,
+    only: Annotated[list[str] | None, typer.Option(help="Bug ids to score.")] = None,
+) -> None:
+    """Replay RUN_DIR's generated tests against the clean app and every seeded bug."""
+    from proofline.bench.score import score_suite
+
+    settings = Settings()
+    score = asyncio.run(
+        score_suite(
+            suite=run_dir / "generated_tests",
+            bench_dir=bench_dir,
+            artifacts=run_dir / "bench",
+            network=settings.sandbox_network,
+            image=settings.runner_image,
+            only=only,
+        )
+    )
+    (run_dir / "bench.json").write_text(score.model_dump_json(indent=2))
+    markdown = score.markdown()
+    (run_dir / "bench.md").write_text(markdown, encoding="utf-8")
+    console.print(markdown)

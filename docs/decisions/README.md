@@ -8,3 +8,4 @@ and the trade-offs accepted. Format: context → decision → consequences.
 | [001](ADR-001-toolchain.md) | Python 3.12, uv, ruff and mypy --strict | Accepted |
 | [002](ADR-002-sandbox.md) | Two-layer sandbox: internal Docker network plus an in-process guard | Accepted |
 | [003](ADR-003-seeded-bugs-as-patches.md) | Seeded bugs are patches with oracle tests; branches are generated | Accepted |
+| [004](ADR-004-author-never-sees-results.md) | The Test Author never sees whether its tests pass; scoring replays one suite | Accepted |

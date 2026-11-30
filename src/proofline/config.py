@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,3 +18,23 @@ class Settings(BaseSettings):
     runs_dir: Path = Path("runs")
     docker_binary: str = "docker"
     sandbox_timeout_s: float = 600.0
+
+    # Any OpenAI-compatible endpoint. Azure OpenAI: https://<resource>.openai.azure.com/openai/v1/
+    llm_base_url: str = "http://localhost:11434/v1"
+    llm_api_key: SecretStr = SecretStr("not-needed-for-ollama")
+    llm_model: str = "ollama/qwen2.5-coder:7b"
+    # Reasoning models (gpt-5 family, o-series) reject a temperature; leave it unset for them.
+    llm_temperature: float | None = None
+    llm_reasoning_effort: str | None = "low"
+    llm_max_output_tokens: int = 16_000
+    embedding_model: str = "text-embedding-3-small"
+
+    max_usd_per_run: float = 1.50
+    max_minutes_per_run: float = 60.0
+    max_tool_calls_per_turn: int = 40
+    parallel_authors: int = 3
+
+    @field_validator("llm_temperature", "llm_reasoning_effort", mode="before")
+    @classmethod
+    def _empty_means_unset(cls, value: Any) -> Any:
+        return None if value == "" else value
