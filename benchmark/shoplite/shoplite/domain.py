@@ -220,7 +220,6 @@ class Shop:
         stock: int,
         description: str = "",
     ) -> Product:
-        self._require_admin(actor)
         with self._lock:
             product = Product(
                 id=self._next_product_id,
