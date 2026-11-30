@@ -338,8 +338,6 @@ class Shop:
     def checkout(self, user: User) -> Order:
         with self._lock:
             view = self.cart(user)
-            if not view.lines:
-                raise ConflictError("cart is empty")
             for line in view.lines:
                 if line.quantity > self.products[line.product_id].stock:
                     raise ConflictError(f"insufficient stock for {line.name}")
