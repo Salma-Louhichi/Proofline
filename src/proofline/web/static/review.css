@@ -24,3 +24,4 @@ button.reject { color: var(--bad); border-color: var(--bad); }
 .notice { background: #e6f2ec; padding: .5rem .8rem; border-radius: 4px; }
 .error { background: #fbeae7; color: var(--bad); padding: .5rem .8rem; border-radius: 4px; }
 img.shot { max-width: 100%; border: 1px solid var(--line); border-radius: 4px; margin-top: .4rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

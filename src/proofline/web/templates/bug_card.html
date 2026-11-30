@@ -10,7 +10,8 @@
     <textarea id="body-{{ bug.id }}" name="body">{{ bug.body }}</textarea>
     <div class="row">
       <button type="submit" name="decision" value="approve" class="approve">Approve and file</button>
-      <input type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
+      <label for="reason-{{ bug.id }}" class="visually-hidden">Reason for a rejection</label>
+      <input id="reason-{{ bug.id }}" type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
       <button type="submit" name="decision" value="reject" class="reject">Reject</button>
     </div>
   </form>

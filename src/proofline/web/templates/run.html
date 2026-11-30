@@ -15,7 +15,8 @@
 </table>
 <form method="post" action="/review/{{ run.id }}/plan" class="row">
   <button type="submit" name="decision" value="approve" class="approve">Approve plan</button>
-  <input type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
+  <label for="plan-reason" class="visually-hidden">Reason for a rejection</label>
+  <input id="plan-reason" type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
   <button type="submit" name="decision" value="reject" class="reject">Reject and cancel the run</button>
 </form>
 {% endif %}
@@ -50,7 +51,8 @@
   {% if not review.test_pr.decision and run.state == "awaiting_approval" %}
   <form method="post" action="/review/{{ run.id }}/test-pr" class="row">
     <button type="submit" name="decision" value="approve" class="approve">Approve pull request</button>
-    <input type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
+    <label for="pr-reason" class="visually-hidden">Reason for a rejection</label>
+    <input id="pr-reason" type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
     <button type="submit" name="decision" value="reject" class="reject">Reject</button>
   </form>
   {% endif %}
