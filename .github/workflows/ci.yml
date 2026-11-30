@@ -60,6 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PROOFLINE_API_TOKEN: ci-only-token-not-a-secret
+      POSTGRES_PASSWORD: ci-only-password-not-a-secret
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0

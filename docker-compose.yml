@@ -7,7 +7,7 @@ x-proofline: &proofline
   build: .
   image: proofline:dev
   environment: &proofline-env
-    PROOFLINE_DATABASE_URL: postgresql+asyncpg://proofline:${POSTGRES_PASSWORD:-proofline-dev}@postgres:5432/proofline
+    PROOFLINE_DATABASE_URL: postgresql+asyncpg://proofline:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/proofline
     PROOFLINE_TARGETS_FILE: /app/targets.yaml
   depends_on:
     postgres:
@@ -33,7 +33,7 @@ services:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     environment:
       POSTGRES_USER: proofline
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-proofline-dev}  # local only; no port is published
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}  # no port is published
       POSTGRES_DB: proofline
     volumes:
       - pgdata:/var/lib/postgresql/data

@@ -18,9 +18,10 @@ COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
-RUN uv sync --locked --no-default-groups --no-install-project
+# --no-build: every dependency must be a prebuilt wheel; no third-party setup code runs.
+RUN uv sync --locked --no-default-groups --no-install-project --no-build
 COPY src ./src
-RUN uv sync --locked --no-default-groups && rm /usr/local/bin/uv
+RUN uv sync --locked --no-default-groups --no-build && rm /usr/local/bin/uv
 
 # Registered targets and their specs (agents read these; never the app's source).
 COPY targets.yaml ./

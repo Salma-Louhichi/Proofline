@@ -10,11 +10,11 @@
 
 Unconfirmed: each failure is a product bug, a test bug, flakiness or an environment problem until triage (reruns, then the Triage Analyst) decides.
 
-- **us05.test_us05_search_products::test_tc012_search_q_matches_any_part_of_name_ignoring_case** (AC-05.1 · Search q matches any part of name ignoring case)  
+- **us05.test_us05_search_products::test_tc012_search_q_matches_any_part_of_name_ignoring_case** (AC-05.1 · Search q matches any part of name ignoring case)
   `AssertionError: AC-05.1: expected at least one product whose name contains the q substring ignoring case assert 0 >= 1 + where 0 = len([])`
-- **us06.test_us06_add_products::test_tc016_adding_existing_increases_and_exceeding_limits_409** (AC-06.3 · Adding product already in cart increases quantity; exceeding 10 or stock rejected with 409)  
+- **us06.test_us06_add_products::test_tc016_adding_existing_increases_and_exceeding_limits_409** (AC-06.3 · Adding product already in cart increases quantity; exceeding 10 or stock rejected with 409)
   `AssertionError: AC-06.3: first add of 6 should succeed assert 409 == 201 + where 409 = <Response [409 Conflict]>.status_code`
-- **us07.test_us07_change_remove_cart_items::test_tc018_patch_sets_quantity_with_limits** (AC-07.1 · PATCH /api/cart/items/{product_id} sets quantity with 1–10 and stock rules)  
+- **us07.test_us07_change_remove_cart_items::test_tc018_patch_sets_quantity_with_limits** (AC-07.1 · PATCH /api/cart/items/{product_id} sets quantity with 1–10 and stock rules)
   `AssertionError: AC-07.1: setting quantity above stock must return 409 assert 422 == 409 + where 422 = <Response [422 Unprocessable Entity]>.status_code`
 
 ## Requirement coverage
