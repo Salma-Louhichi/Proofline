@@ -10,10 +10,11 @@ user stories and its OpenAPI spec. It plans the tests, writes and runs API and U
 tests in a sandbox, triages the failures and drafts bug reports, then waits for a
 human to approve before anything is filed or merged.
 
-> **Status: week 1 of 9, foundations.** The benchmark app, the seeded bugs and
-> the sandboxed runner work and are tested. The agents arrive in week 2 (v0.1.0,
-> 14 December 2026). See the [roadmap](docs/roadmap.md). The results table below
-> fills in as the benchmark runs; no number in this README is a guess.
+> **Status: v0.1.0, the MVP.** The Test Planner and Test Author generate API
+> tests from user stories and an OpenAPI spec, run them in the sandbox and report
+> results with cost. UI testing, triage, approvals, MCP tools, RAG and Azure
+> deployment follow on the [roadmap](docs/roadmap.md). Every number below comes
+> from a recorded run.
 
 ## How it works
 
@@ -49,12 +50,18 @@ Proofline is scored on [ShopLite](benchmark/shoplite), a small shop with
 [seeded bugs](benchmark/bugs.yaml), so the right answer is known. Each seeded
 bug is proven detectable by ShopLite's own tests in CI (`proofline bench check`).
 
-| Configuration | Bugs found | False reports | Triage accuracy | Coverage | $ per run | Minutes |
-| --- | --- | --- | --- | --- | --- | --- |
-| Full Proofline | – | – | – | – | – | – |
-| Schemathesis baseline (no LLM) | – | – | – | – | – | – |
+MVP results (API tests only, 8 seeded bugs, one run each, 30 November 2026):
 
-Ablations (no RAG, no Explorer, no repair loop, cheaper model) are added in week 8.
+| Configuration | Bugs found | False alarms | Valid tests | Criteria covered | $ per run | Minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| gpt-5-mini | **8 / 8** | 1 | 34 / 35 | 34 / 37 | **$0.09** | 2.2 |
+| gpt-4.1-mini | 7 / 8 | 3 | 36 / 39 | 33 / 37 | $0.07 | 1.7 |
+| Schemathesis baseline (no LLM) | week 8 | | | | | |
+
+The first 8 bugs are the easy end of the benchmark; 12 subtler ones (UI,
+permissions, time zones, regressions) arrive in week 4. False alarms are tests
+that fail on the clean app; triage (week 5) exists to catch them. Details and
+caveats: [docs/results.md](docs/results.md).
 
 ## Quickstart
 
@@ -65,6 +72,19 @@ git clone https://github.com/Salma-Louhichi/proofline && cd proofline
 uv sync && make up         # builds images, starts ShopLite on http://localhost:8000
 make smoke                 # runs examples/shoplite_smoke in the sandbox
 ```
+
+To let the agents write tests, point Proofline at any OpenAI-compatible
+endpoint (Azure OpenAI, OpenAI, or a local Ollama) in `.env`
+(see [.env.example](.env.example)), then:
+
+```bash
+uv run proofline run --target shoplite          # plan, write and run API tests
+uv run proofline bench score runs/<run-id>      # replay them against every seeded bug
+```
+
+Each run writes `runs/<run-id>/` with the plan, the generated tests, sandbox
+artifacts, `report.md` (failures, requirement coverage, cost per agent) and,
+after scoring, `bench.md`.
 
 ```text
 $ uv run proofline sandbox run examples/shoplite_smoke --target shoplite
@@ -106,16 +126,26 @@ in from the first week, and each one has a test. Full model:
 - **Supply chain**: images pinned by digest, container dependencies pinned with
   hashes, `pip-audit` and `gitleaks` in CI.
 
-Planned: prompt-injection trap app, budgets and kill switch, signed approval
-tokens, Key Vault, OIDC deployment.
+- **Budgets**: every run has a dollar cap ($1.50 by default), a time cap and a
+  tool-call cap per agent turn; unknown model prices are refused so the cap
+  cannot be bypassed.
+- **Untrusted input stays data**: stories, specs and tool results reach the
+  model wrapped as quoted data, and API keys are masked before any prompt.
+
+Planned: prompt-injection trap app, kill switch, signed approval tokens, Key
+Vault, OIDC deployment.
 
 ## Repository layout
 
 ```text
 src/proofline/
+  agents/        agent loop, Test Planner, Test Author, versioned prompts
+  llm/           OpenAI-compatible client, prices, budgets, redaction
   runner/        sandbox launcher, pytest guard plugin, JUnit parsing
   guardrails/    targets and write scope
-  bench/         seeded-bug catalogue and checks
+  bench/         seeded-bug catalogue, checks and scoring
+  pipeline.py    plan -> author -> execute
+  report.py      Markdown report with coverage and cost
   cli.py
 benchmark/
   shoplite/      the target app: FastAPI API + web UI, stories.yaml, openapi.json, tests
@@ -139,13 +169,18 @@ tests/           unit and Docker integration tests
 
 - [Product requirements](docs/PRD.md)
 - [Security model](docs/security.md)
+- [Results](docs/results.md)
+- [Azure setup](docs/azure.md)
 - [Roadmap](docs/roadmap.md)
 - [Architecture decisions](docs/decisions)
 - [Changelog](CHANGELOG.md)
 
 ## Known limitations
 
-- Agents are not implemented yet (week 2).
+- API tests only; UI testing with the Explorer starts in week 4.
+- Failures are not triaged yet, so a report can contain test bugs (week 5).
+- Results so far are single runs on one app; repeated runs and a second app
+  come with the full benchmark (weeks 6 and 8).
 - The in-process network guard can be undone by test code; the internal Docker
   network is the real boundary ([ADR-002](docs/decisions/ADR-002-sandbox.md)).
 - ShopLite keeps its state in memory and is meant only as a benchmark target.

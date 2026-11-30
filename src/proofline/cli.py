@@ -189,6 +189,9 @@ def run(
         api_key=settings.llm_api_key.get_secret_value(),
         model=settings.llm_model,
         budget=budget,
+        temperature=settings.llm_temperature,
+        reasoning_effort=settings.llm_reasoning_effort,
+        max_output_tokens=settings.llm_max_output_tokens,
     )
     run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     run_dir = settings.runs_dir / run_id
@@ -229,3 +232,29 @@ def run(
     console.print(report)
     console.print(f"Report: {run_dir / 'report.md'}")
     raise typer.Exit(0 if outcome.record.status == "completed" else 1)
+
+
+@bench_app.command("score")
+def bench_score(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    bench_dir: Annotated[Path, typer.Option()] = BENCH_DIR,
+    only: Annotated[list[str] | None, typer.Option(help="Bug ids to score.")] = None,
+) -> None:
+    """Replay RUN_DIR's generated tests against the clean app and every seeded bug."""
+    from proofline.bench.score import score_suite
+
+    settings = Settings()
+    score = asyncio.run(
+        score_suite(
+            suite=run_dir / "generated_tests",
+            bench_dir=bench_dir,
+            artifacts=run_dir / "bench",
+            network=settings.sandbox_network,
+            image=settings.runner_image,
+            only=only,
+        )
+    )
+    (run_dir / "bench.json").write_text(score.model_dump_json(indent=2))
+    markdown = score.markdown()
+    (run_dir / "bench.md").write_text(markdown, encoding="utf-8")
+    console.print(markdown)

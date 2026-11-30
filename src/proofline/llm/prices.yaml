@@ -1,12 +1,17 @@
 # USD per 1 million tokens. Unknown models are refused (budgets fail closed).
 # Names are matched exactly, then by longest prefix, so dated model versions and
-# Azure deployments named after the model resolve to the same row.
+# deployments named after the model resolve to the same row.
 checked_on: "2026-11-30"
 source: >-
-  Azure OpenAI / OpenAI public price pages (Global Standard deployments).
-  Re-check before each benchmark run; docs/cost-assessment.md records the values used.
+  Azure Retail Prices API (prices.azure.com), region francecentral, Global Standard.
+  gpt-5-mini: the API lists only the priority-processing meter ($0.45 / $0.045 / $3.60),
+  which is 1.8x the standard rate for every other model; standard = that / 1.8,
+  matching the public list price.
 models:
-  # Placeholder rows are replaced with the deployed model's real prices when the
-  # Azure deployment is created (see docs/runbook.md). Local models are free.
+  gpt-5-mini: { input: 0.25, cached_input: 0.025, output: 2.00 }
+  gpt-4.1-mini: { input: 0.40, cached_input: 0.10, output: 1.60 }
+  gpt-5.4-mini: { input: 0.75, cached_input: 0.075, output: 4.50 }
+  gpt-5.4-nano: { input: 0.20, cached_input: 0.02, output: 1.25 }
+  text-embedding-3-small: { input: 0.02, output: 0.0 }
   fake: { input: 0.0, output: 0.0 }
   ollama/: { input: 0.0, output: 0.0 }

@@ -186,3 +186,13 @@ async def test_fake_client_replays_steps() -> None:
     assert fake.budget.spent_usd == pytest.approx(0.03)
     with pytest.raises(AssertionError, match="ran out"):
         await fake.complete([Message.user("4")])
+
+
+async def test_client_sends_reasoning_effort() -> None:
+    sdk = stub_sdk("x")
+    client = OpenAICompatibleClient(
+        base_url="http://x", api_key="k", model="m-small", budget=Budget(), prices=PRICES,
+        sdk=sdk, temperature=None, reasoning_effort="low",
+    )  # fmt: skip
+    await client.complete([Message.user("hi")])
+    assert sdk.chat.completions.kwargs["reasoning_effort"] == "low"

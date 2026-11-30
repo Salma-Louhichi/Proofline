@@ -42,6 +42,7 @@ class OpenAICompatibleClient:
         prices: PriceTable | None = None,
         redactor: Redactor | None = None,
         temperature: float | None = 0.0,
+        reasoning_effort: str | None = None,
         max_output_tokens: int = 4096,
         sdk: AsyncOpenAI | None = None,
     ) -> None:
@@ -51,6 +52,7 @@ class OpenAICompatibleClient:
         self.prices.price(model)  # fail at start-up, not mid-run, if the model is unpriced
         self.redactor = redactor or Redactor([api_key], patterns=False)
         self.temperature = temperature
+        self.reasoning_effort = reasoning_effort
         self.max_output_tokens = max_output_tokens
         self._sdk = sdk or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=3)
 
@@ -76,6 +78,8 @@ class OpenAICompatibleClient:
         }
         if self.temperature is not None:
             kwargs["temperature"] = self.temperature
+        if self.reasoning_effort is not None:
+            kwargs["reasoning_effort"] = self.reasoning_effort
         if tools:
             kwargs["tools"] = [t.to_openai() for t in tools]
         if json_schema is not None:
