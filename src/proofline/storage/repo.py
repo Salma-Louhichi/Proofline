@@ -1,0 +1,244 @@
+"""Repository: every database read and write goes through here.
+
+Leases make runs crash-safe: a worker owns a run only while its lease is fresh.
+Claiming is a single conditional UPDATE (compare-and-set), so it is atomic on
+PostgreSQL and SQLite alike and two workers can never own the same run.
+"""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import CursorResult, delete, or_, select, update
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from proofline.orchestrator.states import TERMINAL, RunState, check_transition
+from proofline.storage.models import Base, Run, RunEvent, StoryWork, TestFile, utcnow
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+
+class RunNotFoundError(KeyError):
+    pass
+
+
+def new_run_id() -> str:
+    return f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
+
+
+def make_engine(url: str) -> AsyncEngine:
+    if url.startswith("sqlite"):
+        # One shared connection pool per file; SQLite serialises writers itself.
+        return create_async_engine(url, connect_args={"timeout": 30})
+    return create_async_engine(url, pool_pre_ping=True)
+
+
+class Repository:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self.engine = engine
+        self._sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def create_schema(self) -> None:
+        """For tests and local SQLite. Deployments use Alembic migrations."""
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        async with self._sessions() as session, session.begin():
+            yield session
+
+    # -- runs ---------------------------------------------------------------
+
+    async def create_run(self, target: str, config: dict[str, Any]) -> Run:
+        run = Run(id=new_run_id(), target=target, state=RunState.QUEUED, config=config)
+        async with self.session() as s:
+            s.add(run)
+            s.add(RunEvent(run_id=run.id, kind="created", to_state=RunState.QUEUED, detail=config))
+        return run
+
+    async def get_run(self, run_id: str) -> Run:
+        async with self.session() as s:
+            run = await s.get(Run, run_id)
+        if run is None:
+            raise RunNotFoundError(run_id)
+        return run
+
+    async def list_runs(self, limit: int = 50) -> list[Run]:
+        async with self.session() as s:
+            rows = await s.scalars(select(Run).order_by(Run.created_at.desc()).limit(limit))
+            return list(rows)
+
+    async def events(self, run_id: str) -> list[RunEvent]:
+        async with self.session() as s:
+            rows = await s.scalars(
+                select(RunEvent).where(RunEvent.run_id == run_id).order_by(RunEvent.id)
+            )
+            return list(rows)
+
+    async def transition(
+        self, run_id: str, target: RunState, *, reason: str | None = None, **detail: Any
+    ) -> Run:
+        async with self.session() as s:
+            run = await s.get(Run, run_id, with_for_update=True)
+            if run is None:
+                raise RunNotFoundError(run_id)
+            current = RunState(run.state)
+            check_transition(current, target)
+            run.state = target
+            now = utcnow()
+            if current is RunState.QUEUED:
+                run.started_at = now
+            if target in TERMINAL:
+                run.finished_at = now
+                run.stop_reason = reason
+                run.lease_owner = None
+                run.lease_expires_at = None
+            if reason is not None:
+                detail["reason"] = reason
+            s.add(
+                RunEvent(
+                    run_id=run_id,
+                    kind="transition",
+                    from_state=current,
+                    to_state=target,
+                    detail=detail,
+                )
+            )
+        return run
+
+    async def update_run(self, run_id: str, **fields: Any) -> None:
+        async with self.session() as s:
+            await s.execute(update(Run).where(Run.id == run_id).values(**fields))
+
+    async def add_cost(self, run_id: str, agent: str, usd: float) -> None:
+        """Called after every LLM call, so spend survives a crash."""
+        async with self.session() as s:
+            run = await s.get(Run, run_id, with_for_update=True)
+            if run is None:
+                raise RunNotFoundError(run_id)
+            by_agent = dict(run.cost_by_agent or {})
+            by_agent[agent] = by_agent.get(agent, 0.0) + usd
+            run.cost_by_agent = by_agent
+            run.cost_usd = (run.cost_usd or 0.0) + usd
+            run.llm_calls = (run.llm_calls or 0) + 1
+
+    async def record(self, run_id: str, kind: str, **detail: Any) -> None:
+        async with self.session() as s:
+            s.add(RunEvent(run_id=run_id, kind=kind, detail=detail))
+
+    async def request_cancel(self, run_id: str) -> Run:
+        async with self.session() as s:
+            run = await s.get(Run, run_id, with_for_update=True)
+            if run is None:
+                raise RunNotFoundError(run_id)
+            if RunState(run.state) not in TERMINAL and not run.cancel_requested:
+                run.cancel_requested = True
+                s.add(RunEvent(run_id=run_id, kind="cancel_requested"))
+        return run
+
+    # -- leases -------------------------------------------------------------
+
+    async def claim(self, owner: str, lease_s: float, run_id: str | None = None) -> Run | None:
+        """Claim one queued run, or one whose owner stopped renewing its lease."""
+        now = utcnow()
+        async with self.session() as s:
+            query = select(Run.id).where(
+                Run.state.not_in([str(t) for t in TERMINAL]),
+                or_(Run.lease_expires_at.is_(None), Run.lease_expires_at < now),
+            )
+            if run_id is not None:
+                query = query.where(Run.id == run_id)
+            candidates = await s.scalars(query.order_by(Run.created_at).limit(5))
+            ids = list(candidates)
+        for candidate in ids:
+            async with self.session() as s:
+                result: CursorResult[Any] = await s.execute(  # type: ignore[assignment]
+                    update(Run)
+                    .where(
+                        Run.id == candidate,
+                        or_(Run.lease_expires_at.is_(None), Run.lease_expires_at < now),
+                    )
+                    .values(
+                        lease_owner=owner,
+                        lease_expires_at=now + timedelta(seconds=lease_s),
+                        attempts=Run.attempts + 1,
+                    )
+                )
+                if result.rowcount == 1:
+                    run = await s.get(Run, candidate, populate_existing=True)
+                    assert run is not None
+                    kind = "claimed" if run.attempts == 1 else "resumed"
+                    s.add(RunEvent(run_id=candidate, kind=kind,
+                                   detail={"owner": owner, "state": run.state}))  # fmt: skip
+                    return run
+        return None
+
+    async def renew(self, run_id: str, owner: str, lease_s: float) -> bool:
+        """Extend the lease. False means another worker took the run over."""
+        async with self.session() as s:
+            result: CursorResult[Any] = await s.execute(  # type: ignore[assignment]
+                update(Run)
+                .where(Run.id == run_id, Run.lease_owner == owner)
+                .values(lease_expires_at=utcnow() + timedelta(seconds=lease_s))
+            )
+            return result.rowcount == 1
+
+    async def release(self, run_id: str, owner: str) -> None:
+        """Give the run back immediately (graceful shutdown): it resumes elsewhere."""
+        async with self.session() as s:
+            await s.execute(
+                update(Run)
+                .where(Run.id == run_id, Run.lease_owner == owner)
+                .values(lease_owner=None, lease_expires_at=None)
+            )
+            s.add(RunEvent(run_id=run_id, kind="released", detail={"owner": owner}))
+
+    # -- authoring ------------------------------------------------------------
+
+    async def story_status(self, run_id: str) -> dict[str, StoryWork]:
+        async with self.session() as s:
+            rows = await s.scalars(select(StoryWork).where(StoryWork.run_id == run_id))
+            return {w.story_id: w for w in rows}
+
+    async def save_story(
+        self,
+        run_id: str,
+        story_id: str,
+        *,
+        files: dict[str, str],
+        case_ids: dict[str, list[str]],
+        error: str | None = None,
+    ) -> None:
+        """Store a story's test files and status in one transaction."""
+        async with self.session() as s:
+            await s.execute(
+                delete(TestFile).where(TestFile.run_id == run_id, TestFile.story_id == story_id)
+            )
+            for path, content in files.items():
+                s.add(TestFile(run_id=run_id, path=path, story_id=story_id, content=content))
+            await s.merge(
+                StoryWork(
+                    run_id=run_id,
+                    story_id=story_id,
+                    status="failed" if error else "done",
+                    error=error,
+                    case_ids=case_ids,
+                )
+            )
+
+    async def test_files(self, run_id: str) -> dict[str, str]:
+        async with self.session() as s:
+            rows = await s.scalars(
+                select(TestFile).where(TestFile.run_id == run_id).order_by(TestFile.path)
+            )
+            return {f.path: f.content for f in rows}

@@ -1,0 +1,185 @@
+"""REST API. Every route except /api/health needs ``Authorization: Bearer <token>``.
+
+Run with ``proofline api`` (uvicorn). The API only writes to the database; a
+separate worker process picks up queued runs.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.responses import PlainTextResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+
+from proofline import __version__
+from proofline.config import Settings
+from proofline.guardrails import PolicyViolation
+from proofline.llm.pricing import UnknownModelPriceError
+from proofline.orchestrator.runconfig import RunOptions, build_run_config
+from proofline.storage.models import Run
+from proofline.storage.repo import RunNotFoundError
+from proofline.wiring import App, build_app
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+class RunCreate(RunOptions):
+    target: str = Field(min_length=1, max_length=64, examples=["shoplite"])
+
+
+class RunSummaryOut(BaseModel):
+    id: str
+    target: str
+    state: str
+    created_at: datetime
+    finished_at: datetime | None
+    cost_usd: float
+    stop_reason: str | None
+    cancel_requested: bool
+
+    @classmethod
+    def of(cls, run: Run) -> RunSummaryOut:
+        return cls(
+            id=run.id, target=run.target, state=run.state, created_at=run.created_at,
+            finished_at=run.finished_at, cost_usd=round(run.cost_usd, 6),
+            stop_reason=run.stop_reason, cancel_requested=run.cancel_requested,
+        )  # fmt: skip
+
+
+class EventOut(BaseModel):
+    at: datetime
+    kind: str
+    from_state: str | None
+    to_state: str | None
+    detail: dict[str, Any]
+
+
+class RunOut(RunSummaryOut):
+    config: dict[str, Any]
+    started_at: datetime | None
+    cost_by_agent: dict[str, float]
+    llm_calls: int
+    attempts: int
+    plan_cases: int | None
+    stories: dict[str, str] = Field(description="Authoring status per story.")
+    summary: dict[str, Any] | None = Field(description="Execution summary, once executed.")
+    events: list[EventOut]
+
+
+def get_app(request: Request) -> App:
+    state: App = request.app.state.proofline
+    return state
+
+
+AppDep = Annotated[App, Depends(get_app)]
+
+
+def require_token(
+    app: AppDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> None:
+    expected = app.settings.api_token
+    if expected is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "API token not configured")
+    given = credentials.credentials if credentials else ""
+    if not secrets.compare_digest(given.encode(), expected.get_secret_value().encode()):
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "invalid or missing token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+Auth = Depends(require_token)
+
+
+def create_app(app_state: App | None = None, settings: Settings | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(api: FastAPI) -> AsyncIterator[None]:
+        state = app_state or await build_app(settings)
+        api.state.proofline = state
+        yield
+        if app_state is None:
+            await state.close()
+
+    api = FastAPI(
+        title="Proofline API",
+        version=__version__,
+        description="Create, inspect and cancel Proofline runs.",
+        lifespan=lifespan,
+    )
+
+    async def load(app: App, run_id: str) -> Run:
+        try:
+            return await app.repo.get_run(run_id)
+        except RunNotFoundError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "run not found") from exc
+
+    @api.get("/api/health", tags=["system"])
+    async def health() -> dict[str, str]:
+        return {"status": "ok", "version": __version__}
+
+    @api.post("/api/runs", status_code=status.HTTP_201_CREATED, dependencies=[Auth],
+              tags=["runs"])  # fmt: skip
+    async def create_run(body: RunCreate, app: AppDep) -> RunSummaryOut:
+        """Queue a run. A worker picks it up; poll GET /api/runs/{id} for progress."""
+        try:
+            target = app.registry.get(body.target)
+            config = build_run_config(target, app.settings, body)
+        except (PolicyViolation, UnknownModelPriceError) as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        return RunSummaryOut.of(await app.repo.create_run(target.name, config))
+
+    @api.get("/api/runs", dependencies=[Auth], tags=["runs"])
+    async def list_runs(app: AppDep, limit: int = 50) -> list[RunSummaryOut]:
+        return [RunSummaryOut.of(r) for r in await app.repo.list_runs(min(max(limit, 1), 200))]
+
+    @api.get("/api/runs/{run_id}", dependencies=[Auth], tags=["runs"])
+    async def get_run(run_id: str, app: AppDep) -> RunOut:
+        run = await load(app, run_id)
+        work = await app.repo.story_status(run_id)
+        events = await app.repo.events(run_id)
+        summary = (run.execution or {}).get("summary") if run.execution else None
+        return RunOut(
+            **RunSummaryOut.of(run).model_dump(),
+            config=run.config, started_at=run.started_at,
+            cost_by_agent={k: round(v, 6) for k, v in (run.cost_by_agent or {}).items()},
+            llm_calls=run.llm_calls, attempts=run.attempts,
+            plan_cases=len(run.plan["cases"]) if run.plan else None,
+            stories={s: w.status for s, w in sorted(work.items())},
+            summary=summary,
+            events=[EventOut(at=e.at, kind=e.kind, from_state=e.from_state,
+                             to_state=e.to_state, detail=e.detail) for e in events],
+        )  # fmt: skip
+
+    @api.get("/api/runs/{run_id}/results", dependencies=[Auth], tags=["runs"])
+    async def get_results(run_id: str, app: AppDep) -> list[dict[str, Any]]:
+        """Every executed test case with its outcome and failure message."""
+        run = await load(app, run_id)
+        if not run.execution:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"run is {run.state}, not executed yet")
+        cases: list[dict[str, Any]] = run.execution.get("cases", [])
+        return cases
+
+    @api.get("/api/runs/{run_id}/report", dependencies=[Auth], tags=["runs"],
+             response_class=PlainTextResponse)  # fmt: skip
+    async def get_report(run_id: str, app: AppDep) -> PlainTextResponse:
+        run = await load(app, run_id)
+        if not run.report:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"run is {run.state}, no report yet")
+        return PlainTextResponse(run.report, media_type="text/markdown; charset=utf-8")
+
+    @api.post("/api/runs/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED,
+              dependencies=[Auth], tags=["runs"])  # fmt: skip
+    async def cancel_run(run_id: str, app: AppDep) -> RunSummaryOut:
+        """Ask the worker to stop the run and remove its sandbox containers."""
+        await load(app, run_id)
+        return RunSummaryOut.of(await app.repo.request_cancel(run_id))
+
+    return api

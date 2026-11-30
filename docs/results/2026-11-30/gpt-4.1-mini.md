@@ -10,11 +10,11 @@
 
 Unconfirmed: each failure is a product bug, a test bug, flakiness or an environment problem until triage (reruns, then the Triage Analyst) decides.
 
-- **us06.test_us06_add_to_cart::test_tc020_adding_product_exceeding_stock_rejected_409** (AC-06.3 · Adding product exceeding stock is rejected with 409)  
+- **us06.test_us06_add_to_cart::test_tc020_adding_product_exceeding_stock_rejected_409** (AC-06.3 · Adding product exceeding stock is rejected with 409)
   `AssertionError: AC-06.3: add exceeding stock rejected 409 assert 422 == 409 + where 422 = <Response [422 Unprocessable Entity]>.status_code`
-- **us08.test_us08_cart_totals::test_tc027_unknown_discount_code_rejected_and_removal_restores_total** (AC-08.4 · Unknown discount code rejected with 422 and removing code restores full total)  
+- **us08.test_us08_cart_totals::test_tc027_unknown_discount_code_rejected_and_removal_restores_total** (AC-08.4 · Unknown discount code rejected with 422 and removing code restores full total)
   `AssertionError: AC-08.4: discount applied assert 0 > 0`
-- **us09.test_us09_checkout_orders::test_tc030_checkout_stock_reduction_and_insufficient_stock_rejected** (AC-09.3 · Checkout reduces product stock; insufficient stock rejected with 409)  
+- **us09.test_us09_checkout_orders::test_tc030_checkout_stock_reduction_and_insufficient_stock_rejected** (AC-09.3 · Checkout reduces product stock; insufficient stock rejected with 409)
   `AssertionError: add max stock to cart failed assert 422 == 201 + where 422 = <Response [422 Unprocessable Entity]>.status_code`
 
 ## Requirement coverage

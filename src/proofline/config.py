@@ -29,12 +29,18 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = 16_000
     embedding_model: str = "text-embedding-3-small"
 
+    # SQLite for local runs; PostgreSQL in docker compose and on Azure.
+    database_url: str = "sqlite+aiosqlite:///runs/proofline.db"
+    # Bearer token for the REST API. The API refuses every request until it is set.
+    api_token: SecretStr | None = None
+    worker_lease_s: float = 30.0
+
     max_usd_per_run: float = 1.50
     max_minutes_per_run: float = 60.0
     max_tool_calls_per_turn: int = 40
     parallel_authors: int = 3
 
-    @field_validator("llm_temperature", "llm_reasoning_effort", mode="before")
+    @field_validator("llm_temperature", "llm_reasoning_effort", "api_token", mode="before")
     @classmethod
     def _empty_means_unset(cls, value: Any) -> Any:
         return None if value == "" else value

@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
+
+OnCharge = Callable[[str, float], Awaitable[None]]
 
 
 class BudgetExceededError(RuntimeError):
@@ -25,16 +29,28 @@ class BudgetLimits(BaseModel):
 class Budget:
     """Shared by every agent in a run. Safe to use from concurrent tasks."""
 
-    def __init__(self, limits: BudgetLimits | None = None) -> None:
+    def __init__(
+        self,
+        limits: BudgetLimits | None = None,
+        *,
+        spent_usd: float = 0.0,
+        started_at: datetime | None = None,
+        on_charge: OnCharge | None = None,
+    ) -> None:
+        """``spent_usd`` and ``started_at`` carry a resumed run's history forward."""
         self.limits = limits or BudgetLimits()
-        self.spent_usd = 0.0
+        self.spent_usd = spent_usd
         self.calls = 0
+        self._started_at = started_at
         self._started = time.monotonic()
         self._lock = asyncio.Lock()
+        self._on_charge = on_charge
         self.spent_by_agent: dict[str, float] = {}
 
     @property
     def elapsed_s(self) -> float:
+        if self._started_at is not None:
+            return (datetime.now(UTC) - self._started_at).total_seconds()
         return time.monotonic() - self._started
 
     @property
@@ -57,4 +73,6 @@ class Budget:
             self.spent_usd += usd
             self.calls += 1
             self.spent_by_agent[agent] = self.spent_by_agent.get(agent, 0.0) + usd
+        if self._on_charge is not None:
+            await self._on_charge(agent, usd)
         self.check()

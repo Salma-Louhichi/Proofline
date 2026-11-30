@@ -48,6 +48,13 @@ class StorySet(BaseModel):
                 return story
         raise KeyError(criterion_id)
 
+    def story_text(self, story_id: str) -> str:
+        story = next((s for s in self.stories if s.id == story_id), None)
+        if story is None:
+            raise KeyError(story_id)
+        criteria = [f"  {ac.id}: {ac.text}" for ac in story.acceptance_criteria]
+        return "\n".join([f"{story.id} {story.title}: {story.story}", *criteria])
+
     def as_text(self) -> str:
         lines = [f"App: {self.app}", "Test data:", yaml.safe_dump(self.test_data).strip(), ""]
         for s in self.stories:
@@ -100,18 +107,16 @@ def _fields(spec: dict[str, Any], schema: dict[str, Any], depth: int = 0) -> lis
     return out
 
 
-def condense_openapi(spec: dict[str, Any]) -> str:
-    """A compact, model-friendly description of every operation."""
-    info = spec.get("info", {})
-    lines = [f"{info.get('title', 'API')} {info.get('version', '')}".strip()]
-    if info.get("description"):
-        lines.append(str(info["description"]).strip())
+def openapi_operations(spec: dict[str, Any]) -> list[tuple[str, str]]:
+    """One compact text block per operation, keyed "METHOD /path"."""
+    blocks: list[tuple[str, str]] = []
     for path, item in spec.get("paths", {}).items():
         for method, op in item.items():
             if method not in {"get", "post", "put", "patch", "delete"}:
                 continue
             secured = " [auth: bearer]" if op.get("security") else ""
-            lines.append(f"\n{method.upper()} {path}{secured} — {op.get('summary', '')}")
+            key = f"{method.upper()} {path}"
+            lines = [f"{key}{secured} — {op.get('summary', '')}"]
             if op.get("description"):
                 lines.append(f"  about: {' '.join(str(op['description']).split())}")
             for param in op.get("parameters", []):
@@ -126,6 +131,18 @@ def condense_openapi(spec: dict[str, Any]) -> str:
                 content = response.get("content", {}).get("application/json")
                 shape = f" -> {_type_of(spec, content['schema'])}" if content else ""
                 lines.append(f"  {code}: {response.get('description', '')}{shape}")
+            blocks.append((key, "\n".join(lines)))
+    return blocks
+
+
+def condense_openapi(spec: dict[str, Any]) -> str:
+    """A compact, model-friendly description of every operation."""
+    info = spec.get("info", {})
+    lines = [f"{info.get('title', 'API')} {info.get('version', '')}".strip()]
+    if info.get("description"):
+        lines.append(str(info["description"]).strip())
+    for _key, block in openapi_operations(spec):
+        lines.append("\n" + block)
     return "\n".join(lines)
 
 

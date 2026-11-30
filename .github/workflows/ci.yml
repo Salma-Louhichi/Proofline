@@ -58,6 +58,9 @@ jobs:
   integration:
     name: sandbox integration (docker)
     runs-on: ubuntu-latest
+    env:
+      PROOFLINE_API_TOKEN: ci-only-token-not-a-secret
+      POSTGRES_PASSWORD: ci-only-password-not-a-secret
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
@@ -72,6 +75,14 @@ jobs:
       - run: uv run pytest -m docker -v
       - name: Smoke suite through the CLI
         run: uv run proofline sandbox run examples/shoplite_smoke --target shoplite
+      - name: API smoke test (PostgreSQL, migrations, auth)
+        run: |
+          docker compose up -d --wait api
+          curl -sf localhost:8090/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8090/api/runs)" = 401
+          curl -sf -X POST localhost:8090/api/runs -H "Authorization: Bearer $PROOFLINE_API_TOKEN" \
+            -H 'content-type: application/json' -d '{"target": "shoplite"}' | grep -q '"state":"queued"'
+          curl -sf localhost:8090/api/runs -H "Authorization: Bearer $PROOFLINE_API_TOKEN" | grep -q shoplite
       - if: failure()
         run: docker compose logs
       - if: always()

@@ -9,3 +9,5 @@ and the trade-offs accepted. Format: context → decision → consequences.
 | [002](ADR-002-sandbox.md) | Two-layer sandbox: internal Docker network plus an in-process guard | Accepted |
 | [003](ADR-003-seeded-bugs-as-patches.md) | Seeded bugs are patches with oracle tests; branches are generated | Accepted |
 | [004](ADR-004-author-never-sees-results.md) | The Test Author never sees whether its tests pass; scoring replays one suite | Accepted |
+| [005](ADR-005-state-machine-and-leases.md) | A hand-written state machine in PostgreSQL, with leases | Accepted |
+| [006](ADR-006-mcp-tool-servers.md) | Agents use tools only through MCP servers with a scope fixed at launch | Accepted |
