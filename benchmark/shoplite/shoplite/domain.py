@@ -274,7 +274,7 @@ class Shop:
             for product_id, quantity in cart.quantities.items():
                 product = self.products[product_id]
                 lines.append(Line(product.id, product.name, product.price_cents, quantity))
-            subtotal = sum(line.line_total_cents for line in lines)
+            subtotal = sum(line.unit_price_cents for line in lines)
             discount = 0
             if cart.discount_code is not None:
                 discount = percent_of(subtotal, DISCOUNT_CODES[cart.discount_code])
