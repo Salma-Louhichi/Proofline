@@ -9,7 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from shoplite.domain import MAX_QUANTITY_PER_LINE, CartView, Line, Order, Product, User
 
-Email = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254, examples=["alice@shoplite.test"])
+Email = Field(
+    pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254, examples=["alice@shoplite.test"]
+)
 Quantity = Field(ge=1, le=MAX_QUANTITY_PER_LINE, description="Units of the product, 1 to 10.")
 
 
@@ -39,7 +41,7 @@ class UserOut(BaseModel):
 
 class TokenOut(BaseModel):
     access_token: str
-    token_type: Literal["bearer"] = "bearer"
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105
 
 
 class ProductOut(BaseModel):

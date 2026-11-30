@@ -90,9 +90,7 @@ class BugCheck:
 
 def _copy_app(app_dir: Path, dest: Path) -> Path:
     target = dest / "app"
-    shutil.copytree(
-        app_dir, target, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache")
-    )
+    shutil.copytree(app_dir, target, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
     return target
 
 
@@ -149,7 +147,9 @@ def create_branches(catalog: BugCatalog, repo: Path, patches_dir: Path, base: st
                     [*wt, "apply", str((patches_dir / bug.patch_name).resolve())], check=True
                 )
                 subprocess.run([*wt, "add", "-A"], check=True)
-                message = f"test(bench): seed {bug.id} {bug.title}\n\nStory {bug.story}, {bug.type}."
+                message = (
+                    f"test(bench): seed {bug.id} {bug.title}\n\nStory {bug.story}, {bug.type}."
+                )
                 subprocess.run([*wt, "commit", "-q", "--no-verify", "-m", message], check=True)
             finally:
                 subprocess.run([*git, "worktree", "remove", "--force", str(worktree)], check=True)

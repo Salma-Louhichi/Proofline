@@ -1,0 +1,96 @@
+# Seeded bugs. Each one is a patch in bugs/<id>-<slug>.patch and a generated
+# branch bug/<id>-<slug>. Proofline's agents never read this file: it is the
+# answer key used to score a run.
+#
+# `oracle` lists ShopLite's own tests that must fail when the patch is applied;
+# `proofline bench check` verifies that for every bug (ADR-003).
+app: shoplite
+bugs:
+  - id: B01
+    slug: subtotal-ignores-quantity
+    title: Cart subtotal ignores quantities
+    story: US-08
+    criterion: AC-08.1
+    type: api_logic
+    files: [shoplite/domain.py]
+    description: The subtotal adds one unit price per line instead of unit price × quantity.
+    oracle:
+      - tests/test_cart.py::test_subtotal_counts_quantities
+
+  - id: B02
+    slug: quantity-not-validated
+    title: Zero and negative quantities are accepted
+    story: US-06
+    criterion: AC-06.2
+    type: api_logic
+    files: [shoplite/domain.py, shoplite/schemas.py]
+    description: Only the upper bound is checked, so quantity 0 or -1 is added to the cart.
+    oracle:
+      - tests/test_cart.py::test_quantity_out_of_range_is_rejected
+
+  - id: B03
+    slug: checkout-empty-cart
+    title: Checkout of an empty cart creates an order
+    story: US-09
+    criterion: AC-09.2
+    type: api_logic
+    files: [shoplite/domain.py]
+    description: The empty-cart check is missing; a 0-cent pending order is created.
+    oracle:
+      - tests/test_orders.py::test_checkout_with_empty_cart_is_rejected
+
+  - id: B04
+    slug: stock-not-decremented
+    title: Checkout does not reduce stock
+    story: US-09
+    criterion: AC-09.3
+    type: api_logic
+    files: [shoplite/domain.py]
+    description: Orders are created but product stock stays the same, so stock can be oversold.
+    oracle:
+      - tests/test_orders.py::test_checkout_decrements_stock
+      - tests/test_orders.py::test_checkout_fails_when_stock_ran_out
+
+  - id: B05
+    slug: order-history-leaks
+    title: Order history shows other customers' orders
+    story: US-10
+    criterion: AC-10.1
+    type: auth
+    files: [shoplite/domain.py]
+    description: GET /api/orders returns every order in the shop, not only the caller's.
+    oracle:
+      - tests/test_orders.py::test_history_lists_only_own_orders_newest_first
+
+  - id: B06
+    slug: customer-can-create-product
+    title: Customers can create products
+    story: US-12
+    criterion: AC-12.2
+    type: auth
+    files: [shoplite/domain.py]
+    description: The admin role check is missing on product creation (update is still protected).
+    oracle:
+      - tests/test_admin.py::test_customer_cannot_create_product
+
+  - id: B07
+    slug: discount-truncates
+    title: Discount is truncated instead of rounded
+    story: US-08
+    criterion: AC-08.3
+    type: data
+    files: [shoplite/money.py]
+    description: 10% of 1999 cents gives 199 instead of 200; only visible on amounts ending in 5–9.
+    oracle:
+      - tests/test_cart.py::test_discount_rounds_half_up_to_the_cent
+
+  - id: B08
+    slug: unknown-product-500
+    title: Unknown product id returns 500
+    story: US-04
+    criterion: AC-04.2
+    type: error_handling
+    files: [shoplite/domain.py]
+    description: A missing product raises an unhandled KeyError, so the API answers 500 instead of 404.
+    oracle:
+      - tests/test_catalogue.py::test_unknown_product_is_404

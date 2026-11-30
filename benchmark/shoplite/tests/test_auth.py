@@ -6,7 +6,9 @@ from conftest import Headers
 
 
 def test_register_creates_customer(client: TestClient) -> None:
-    r = client.post("/api/auth/register", json={"email": "New@Example.com", "password": "longenough"})
+    r = client.post(
+        "/api/auth/register", json={"email": "New@Example.com", "password": "longenough"}
+    )
     assert r.status_code == 201
     assert r.json()["email"] == "new@example.com"
     assert r.json()["role"] == "customer"

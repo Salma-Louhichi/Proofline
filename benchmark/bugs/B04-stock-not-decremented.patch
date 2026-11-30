@@ -1,0 +1,13 @@
+diff --git a/benchmark/shoplite/shoplite/domain.py b/benchmark/shoplite/shoplite/domain.py
+index e7f2650..7c09ab9 100644
+--- a/benchmark/shoplite/shoplite/domain.py
++++ b/benchmark/shoplite/shoplite/domain.py
+@@ -343,8 +343,6 @@ class Shop:
+             for line in view.lines:
+                 if line.quantity > self.products[line.product_id].stock:
+                     raise ConflictError(f"insufficient stock for {line.name}")
+-            for line in view.lines:
+-                self.products[line.product_id].stock -= line.quantity
+             order = Order(
+                 id=self._next_order_id,
+                 user_id=user.id,

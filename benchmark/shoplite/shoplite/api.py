@@ -24,7 +24,7 @@ _bearer = HTTPBearer(auto_error=False, description="Token from POST /api/auth/lo
 
 
 def get_shop(request: Request) -> Shop:
-    return cast(Shop, request.app.state.shop)
+    return cast("Shop", request.app.state.shop)
 
 
 ShopDep = Annotated[Shop, Depends(get_shop)]
@@ -83,7 +83,9 @@ def list_products(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 10,
     category: Annotated[str | None, Query(max_length=50)] = None,
-    q: Annotated[str | None, Query(max_length=100, description="Case-insensitive name search.")] = None,
+    q: Annotated[
+        str | None, Query(max_length=100, description="Case-insensitive name search.")
+    ] = None,
 ) -> schemas.ProductPage:
     """List products ordered by id, with optional category filter and name search."""
     items, total = shop.list_products(page=page, page_size=page_size, category=category, query=q)
@@ -103,9 +105,7 @@ def get_product(product_id: int, shop: ShopDep) -> schemas.ProductOut:
     status_code=status.HTTP_201_CREATED,
     responses={401: _ERRORS[401], 403: _ERRORS[403]},
 )
-def create_product(
-    body: schemas.ProductCreate, shop: ShopDep, user: UserDep
-) -> schemas.ProductOut:
+def create_product(body: schemas.ProductCreate, shop: ShopDep, user: UserDep) -> schemas.ProductOut:
     """Add a product to the catalogue. Admins only."""
     return schemas.ProductOut.of(shop.create_product(user, **body.model_dump()))
 
@@ -191,9 +191,7 @@ def list_orders(shop: ShopDep, user: UserDep) -> list[schemas.OrderOut]:
     return [schemas.OrderOut.of(o) for o in shop.list_orders(user)]
 
 
-@router.get(
-    "/orders/{order_id}", tags=["orders"], responses={401: _ERRORS[401], 404: _ERRORS[404]}
-)
+@router.get("/orders/{order_id}", tags=["orders"], responses={401: _ERRORS[401], 404: _ERRORS[404]})
 def get_order(order_id: int, shop: ShopDep, user: UserDep) -> schemas.OrderOut:
     return schemas.OrderOut.of(shop.get_order(user, order_id))
 

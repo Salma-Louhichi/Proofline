@@ -1,0 +1,16 @@
+diff --git a/benchmark/shoplite/shoplite/domain.py b/benchmark/shoplite/shoplite/domain.py
+index e7f2650..7b14ba7 100644
+--- a/benchmark/shoplite/shoplite/domain.py
++++ b/benchmark/shoplite/shoplite/domain.py
+@@ -201,10 +201,7 @@ class Shop:
+ 
+     def get_product(self, product_id: int) -> Product:
+         with self._lock:
+-            product = self.products.get(product_id)
+-        if product is None:
+-            raise NotFoundError("product not found")
+-        return product
++            return self.products[product_id]
+ 
+     def categories(self) -> list[str]:
+         with self._lock:

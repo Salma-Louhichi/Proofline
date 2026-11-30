@@ -1,0 +1,26 @@
+diff --git a/benchmark/shoplite/shoplite/domain.py b/benchmark/shoplite/shoplite/domain.py
+index e7f2650..dc99df5 100644
+--- a/benchmark/shoplite/shoplite/domain.py
++++ b/benchmark/shoplite/shoplite/domain.py
+@@ -119,7 +119,7 @@ def _hash_password(password: str, salt: bytes) -> bytes:
+ 
+ 
+ def _check_quantity(quantity: int) -> None:
+-    if not 1 <= quantity <= MAX_QUANTITY_PER_LINE:
++    if quantity > MAX_QUANTITY_PER_LINE:
+         raise InvalidError(f"quantity must be between 1 and {MAX_QUANTITY_PER_LINE}")
+ 
+ 
+diff --git a/benchmark/shoplite/shoplite/schemas.py b/benchmark/shoplite/shoplite/schemas.py
+index c2ffc69..3b36530 100644
+--- a/benchmark/shoplite/shoplite/schemas.py
++++ b/benchmark/shoplite/shoplite/schemas.py
+@@ -12,7 +12,7 @@ from shoplite.domain import MAX_QUANTITY_PER_LINE, CartView, Line, Order, Produc
+ Email = Field(
+     pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254, examples=["alice@shoplite.test"]
+ )
+-Quantity = Field(ge=1, le=MAX_QUANTITY_PER_LINE, description="Units of the product, 1 to 10.")
++Quantity = Field(le=MAX_QUANTITY_PER_LINE, description="Units of the product, 1 to 10.")
+ 
+ 
+ class ErrorOut(BaseModel):

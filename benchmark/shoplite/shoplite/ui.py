@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -9,7 +10,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from shoplite.api import ShopDep
+from shoplite.api import ShopDep  # noqa: TC001 (FastAPI resolves it at runtime)
 from shoplite.domain import AuthError, ShopError, User
 from shoplite.money import format_cents
 
@@ -182,10 +183,8 @@ def remove_from_cart(request: Request, product_id: int, shop: ShopDep) -> Respon
     user = _session_user(request, shop)
     if user is None:
         return _see_other("/login")
-    try:
+    with contextlib.suppress(ShopError):
         shop.remove_from_cart(user, product_id)
-    except ShopError:
-        pass
     return _see_other("/cart?notice=removed")
 
 

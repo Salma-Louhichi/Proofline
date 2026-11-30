@@ -77,9 +77,7 @@ def test_history_lists_only_own_orders_newest_first(
     assert ids == [second["id"], first["id"]]
 
 
-def test_cannot_read_someone_elses_order(
-    client: TestClient, alice: Headers, bob: Headers
-) -> None:
+def test_cannot_read_someone_elses_order(client: TestClient, alice: Headers, bob: Headers) -> None:
     order = buy(client, alice, 1, 1)
     assert client.get(f"/api/orders/{order['id']}", headers=bob).status_code == 404
     assert client.get(f"/api/orders/{order['id']}", headers=alice).status_code == 200

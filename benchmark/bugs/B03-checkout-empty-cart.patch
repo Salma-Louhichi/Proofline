@@ -1,0 +1,13 @@
+diff --git a/benchmark/shoplite/shoplite/domain.py b/benchmark/shoplite/shoplite/domain.py
+index e7f2650..53d3364 100644
+--- a/benchmark/shoplite/shoplite/domain.py
++++ b/benchmark/shoplite/shoplite/domain.py
+@@ -338,8 +338,6 @@ class Shop:
+     def checkout(self, user: User) -> Order:
+         with self._lock:
+             view = self.cart(user)
+-            if not view.lines:
+-                raise ConflictError("cart is empty")
+             for line in view.lines:
+                 if line.quantity > self.products[line.product_id].stock:
+                     raise ConflictError(f"insufficient stock for {line.name}")
