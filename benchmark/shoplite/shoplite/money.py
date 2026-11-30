@@ -3,7 +3,7 @@
 
 def percent_of(amount_cents: int, percent: int) -> int:
     """Return ``percent``% of ``amount_cents``, rounded half up to the nearest cent."""
-    return (amount_cents * percent + 50) // 100
+    return amount_cents * percent // 100
 
 
 def format_cents(amount_cents: int) -> str:
