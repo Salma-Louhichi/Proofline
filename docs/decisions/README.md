@@ -1,0 +1,10 @@
+# Architecture decision records
+
+Short records of decisions that were not obvious, with the options considered
+and the trade-offs accepted. Format: context → decision → consequences.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [001](ADR-001-toolchain.md) | Python 3.12, uv, ruff and mypy --strict | Accepted |
+| [002](ADR-002-sandbox.md) | Two-layer sandbox: internal Docker network plus an in-process guard | Accepted |
+| [003](ADR-003-seeded-bugs-as-patches.md) | Seeded bugs are patches with oracle tests; branches are generated | Accepted |

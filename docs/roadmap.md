@@ -1,0 +1,72 @@
+# Roadmap
+
+Nine weeks, 1 December 2026 → 31 January 2027. Each week has a "done when"
+check; if a week slips, scope is cut in the order listed in the PRD, never from
+weeks 1–2.
+
+## Week 1 (1–7 Dec): foundations and the target app
+
+- [x] Repo, `pyproject.toml`, ruff, mypy `--strict`, pytest, pre-commit, `ci.yml`
+- [x] `docs/PRD.md`
+- [x] ShopLite: FastAPI API and web UI, 12 user stories, OpenAPI spec, its own tests
+- [x] First 8 seeded bugs as patches, `bugs.yaml`, `proofline bench check`, branch generator
+- [x] Runner container: runs a pytest folder against a target URL, collects JUnit XML and artifacts
+
+Done when: `docker compose up` starts ShopLite and a runner can test it. ✅
+
+## Week 2 (8–14 Dec): MVP, API tests from user stories
+
+- [ ] LLM client (Azure OpenAI or any OpenAI-compatible endpoint) with token counting and a price table
+- [ ] Test Planner and Test Author for API tests, tool-calling loop with Pydantic outputs
+- [ ] Run generated tests in the runner; Markdown report with passed, failed and cost
+- [ ] Guardrails v1: budget cap, write scope wired into the Test Author
+- [ ] README GIF; tag v0.1.0
+
+Done when: one command finds at least 3 of the 8 seeded API bugs.
+
+## Week 3 (15–21 Dec): orchestrator, state and MCP
+
+- [ ] State machine persisted in PostgreSQL (Alembic), resume after crash, cancel
+- [ ] FastAPI REST API: create run, get run, list results, cancel
+- [ ] `runner-mcp` and `specs-mcp`; agents call tools only through MCP
+- [ ] Fake LLM client replaying scripted tool calls for unit tests
+
+Done when: a run survives `docker compose restart` and finishes.
+
+## Week 4 (22–28 Dec): UI testing with the browser
+
+- [ ] Playwright MCP container; Explorer agent builds a site map of ShopLite
+- [ ] Test Author writes Playwright UI tests with page objects
+- [ ] Seed the remaining 12 bugs (UI, auth, data, regressions)
+- [ ] Parallel execution with an asyncio semaphore
+
+## Week 5 (29 Dec–4 Jan): triage, repair and bug reports
+
+- [ ] Rerun logic and flaky detection in plain Python
+- [ ] Triage Analyst, repair loop (3 attempts), Bug Reporter with screenshots and traces
+- [ ] NEEDS_HUMAN queue and HTMX review pages
+- [ ] `tracker-mcp`: GitHub Issues and test PRs, blocked without an approval token
+
+## Week 6 (5–11 Jan): RAG, tracing and the benchmark
+
+- [ ] RAG over stories, criteria and OpenAPI (pgvector); traceability matrix in every report
+- [ ] OpenTelemetry spans with tokens and dollars as attributes; Jaeger
+- [ ] `proofline bench` and the trap app; first full results committed
+
+## Week 7 (12–18 Jan): Azure with Terraform
+
+- [ ] Terraform modules and the dev environment on Azure
+- [ ] Azure AI Search, Key Vault, Application Insights
+- [ ] `deploy.yml` with OIDC, plan comment, manual approval, smoke test; budget alert
+
+## Week 8 (19–25 Jan): Bicep, CI integration and ablations
+
+- [ ] Bicep version of the runner job; ADR comparing Terraform and Bicep
+- [ ] Reusable `proofline-action` on ShopLite pull requests
+- [ ] Second app (a RealWorld implementation) and the 5 ablations, including Schemathesis
+
+## Week 9 (26–31 Jan): documents, polish and demo
+
+- [ ] `architecture.md`, `cost-assessment.md`, `runbook.md`, 8–10 ADRs
+- [ ] README with headline numbers, 3-command quickstart, known limitations
+- [ ] 3-minute demo video; tag v1.0.0; scale Azure down
