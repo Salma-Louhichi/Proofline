@@ -363,7 +363,7 @@ class Shop:
 
     def list_orders(self, user: User) -> list[Order]:
         with self._lock:
-            mine = [o for o in self.orders.values() if o.user_id == user.id]
+            mine = list(self.orders.values())
         return sorted(mine, key=lambda o: o.id, reverse=True)
 
     def get_order(self, user: User, order_id: int) -> Order:
