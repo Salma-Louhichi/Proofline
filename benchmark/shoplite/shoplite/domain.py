@@ -245,7 +245,6 @@ class Shop:
         price_cents: int | None = None,
         stock: int | None = None,
     ) -> Product:
-        self._require_admin(actor)
         with self._lock:
             product = self.get_product(product_id)
             if name is not None:
