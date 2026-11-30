@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from proofline.guardrails.targets import Target
 from proofline.runner.junit import JUnitError, parse_junit_file
-from proofline.runner.models import SandboxResult, RunSummary
+from proofline.runner.models import RunSummary, SandboxResult
 
 CONTAINER_TESTS = "/work/tests"
 CONTAINER_ARTIFACTS = "/artifacts"

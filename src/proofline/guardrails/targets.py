@@ -8,13 +8,15 @@ read-only: the sandbox refuses every request except GET, HEAD and OPTIONS.
 from __future__ import annotations
 
 import re
-from pathlib import Path
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from proofline.guardrails import PolicyViolation
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -56,8 +58,8 @@ class Target(BaseModel):
     @property
     def allowlist(self) -> str:
         """Value for PROOFLINE_ALLOWED_HOSTS: this target's host and port only."""
-        host = f"[{self.host}]" if ":" in self.host else self.host
-        return f"{host}:{self.port}"
+        # pydantic already brackets IPv6 hosts ("[::1]"), which parse_allowlist expects.
+        return f"{self.host}:{self.port}"
 
     @property
     def url(self) -> str:

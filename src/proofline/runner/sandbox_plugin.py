@@ -22,7 +22,6 @@ import json
 import os
 import socket
 import time
-from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +30,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
     import httpx
 
 ALLOWED_HOSTS_ENV = "PROOFLINE_ALLOWED_HOSTS"
@@ -176,8 +177,8 @@ class NetworkGuard:
             "connect_ex": original_connect_ex,
         }
         socket.getaddrinfo = getaddrinfo
-        socket.socket.connect = connect  # type: ignore[method-assign]
-        socket.socket.connect_ex = connect_ex  # type: ignore[method-assign]
+        socket.socket.connect = connect  # type: ignore[method-assign,assignment]
+        socket.socket.connect_ex = connect_ex  # type: ignore[method-assign,assignment]
 
     def uninstall(self) -> None:
         if not self._originals:
@@ -238,7 +239,7 @@ def target_url() -> str:
 
 @pytest.fixture
 def api(target_url: str) -> Iterator[httpx.Client]:
-    import httpx  # noqa: PLC0415  (lazy: keeps the plugin importable without httpx)
+    import httpx
 
     hooks: dict[str, list[Callable[..., Any]]] = {"request": []}
     if os.environ.get(READ_ONLY_ENV) == "1":

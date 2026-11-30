@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import stat
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+pytest_plugins = ["pytester"]
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def repo_root() -> Path:
+    return REPO_ROOT
+
+
+JUNIT = (
+    '<testsuite><testcase classname="test_a" name="test_ok"/>'
+    '<testcase classname="test_a" name="test_bad"><failure message="boom"/></testcase></testsuite>'
+)
+
+FAKE_DOCKER = textwrap.dedent(
+    f"""\
+    #!{sys.executable}
+    import os, signal, sys, time
+    from pathlib import Path
+    args = sys.argv[1:]
+    state = Path(os.environ["FAKE_DOCKER_STATE"])
+    if args[0] == "kill":
+        pid = int((state / args[1]).read_text())
+        os.kill(pid, signal.SIGTERM)
+        sys.exit(0)
+    name = args[args.index("--name") + 1]
+    (state / name).write_text(str(os.getpid()))
+    artifacts = next(m for m in args if "dst=/artifacts" in m).split(",")[1].removeprefix("src=")
+    mode = os.environ["FAKE_DOCKER_MODE"]
+    print("collected 2 items")
+    if mode == "sleep":
+        time.sleep(60)
+    if mode in ("ok", "violations"):
+        Path(artifacts, "junit.xml").write_text({JUNIT!r})
+    if mode == "violations":
+        log = Path(artifacts, "network-violations.jsonl")
+        log.write_text('{{"host": "a"}}\\n{{"host": "b"}}\\n')
+    sys.exit(1)
+    """
+)
+
+
+@pytest.fixture
+def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    binary = tmp_path / "docker"
+    binary.write_text(FAKE_DOCKER)
+    binary.chmod(binary.stat().st_mode | stat.S_IEXEC)
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))
+    return str(binary)

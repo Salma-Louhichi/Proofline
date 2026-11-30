@@ -39,7 +39,10 @@ def resolve_in_scope(root: Path, relative: str) -> Path:
         raise WriteScopeError(f"file type {candidate.suffix or '(none)'} is not allowed")
 
     root_resolved = root.resolve()
-    target = (root_resolved / Path(*candidate.parts)).resolve()
+    unresolved = root_resolved / Path(*candidate.parts)
+    if unresolved.is_symlink():
+        raise WriteScopeError(f"{relative!r} is a symlink")
+    target = unresolved.resolve()
     if not target.is_relative_to(root_resolved):  # catches symlinked folders
         raise WriteScopeError(f"{relative!r} resolves outside {root}")
     return target
@@ -50,8 +53,6 @@ def write_in_scope(root: Path, relative: str, content: str) -> Path:
     if len(data) > MAX_FILE_BYTES:
         raise WriteScopeError(f"{relative!r} is larger than {MAX_FILE_BYTES // 1024} KB")
     target = resolve_in_scope(root, relative)
-    if target.is_symlink():
-        raise WriteScopeError(f"{relative!r} is a symlink")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return target

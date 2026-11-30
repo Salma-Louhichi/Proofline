@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
 
 def login(api: httpx.Client, email: str, password: str) -> dict[str, str]:
@@ -32,9 +33,5 @@ def test_discount_rounds_half_up(api: httpx.Client) -> None:
 
 
 def test_the_internet_is_out_of_reach(api: httpx.Client) -> None:
-    try:
+    with pytest.raises((httpx.ConnectError, ConnectionRefusedError), match="not allowed"):
         httpx.get("https://example.com", timeout=5)
-    except (httpx.ConnectError, ConnectionRefusedError) as exc:
-        assert "not allowed" in str(exc)
-    else:
-        raise AssertionError("the sandbox let a request leave the allowlist")
