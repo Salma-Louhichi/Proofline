@@ -62,7 +62,7 @@ def test_budget_time_cap() -> None:
 def test_redactor_masks_registered_secrets_and_patterns() -> None:
     redact = Redactor(["super-secret-key"])
     text = (
-        "key super-secret-key, Authorization: Bearer abcdefghijklmnop1234 "
+        "key super-secret-key, Authorization: Bearer abcdefghijklmnop1234 "  # gitleaks:allow (fake)
         "password=hunter2hunter sk-abcdefghijklmnopqrstuvwxyz ghp_" + "a" * 36
     )
     out = redact(text)
@@ -121,7 +121,7 @@ async def test_client_prices_charges_and_redacts() -> None:
     sdk = stub_sdk("hello")
     budget = Budget()
     client = OpenAICompatibleClient(
-        base_url="http://x", api_key="sk-live-secret-123", model="m-small",
+        base_url="http://x", api_key="sk-live-secret-123", model="m-small",  # gitleaks:allow
         budget=budget, prices=PRICES, sdk=sdk,
     )  # fmt: skip
     tools = [ToolSpec(name="t", description="d", parameters={"type": "object"})]

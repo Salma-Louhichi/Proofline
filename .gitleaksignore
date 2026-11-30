@@ -1,0 +1,3 @@
+# Fake credentials in the redaction test (tests/unit/test_llm.py), kept in history.
+1228d3e6a5b923190c06366415ccb11d925b7050:tests/unit/test_llm.py:generic-api-key:69
+1228d3e6a5b923190c06366415ccb11d925b7050:tests/unit/test_llm.py:generic-api-key:124

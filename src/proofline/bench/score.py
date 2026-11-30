@@ -135,7 +135,8 @@ async def run_variant(
     try:
         await _wait_healthy(name)
         target = Target.model_validate(
-            {"name": alias, "owner": "benchmark", "base_url": f"http://{alias}:8000",
+            # Plain HTTP on purpose: the container is only on the internal sandbox network.
+            {"name": alias, "owner": "benchmark", "base_url": f"http://{alias}:8000",  # NOSONAR
              "test_env": True}
         )  # fmt: skip
         request = SandboxRequest(
