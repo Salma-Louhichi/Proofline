@@ -376,7 +376,9 @@ class Shop:
 
     def cancel_order(self, user: User, order_id: int) -> Order:
         with self._lock:
-            order = self.get_order(user, order_id)
+            order = self.orders.get(order_id)
+            if order is None:
+                raise NotFoundError("order not found")
             if order.status != "pending":
                 raise ConflictError("only pending orders can be cancelled")
             for line in order.lines:
