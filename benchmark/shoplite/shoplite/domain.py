@@ -315,8 +315,6 @@ class Shop:
 
     def apply_discount(self, user: User, code: str) -> CartView:
         normalised = code.strip().upper()
-        if normalised not in DISCOUNT_CODES:
-            raise InvalidError("unknown discount code")
         with self._lock:
             self.carts.setdefault(user.id, Cart()).discount_code = normalised
             return self.cart(user)
