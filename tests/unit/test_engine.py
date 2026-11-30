@@ -28,37 +28,64 @@ def registry(repo_root: Path) -> TargetRegistry:
     return TargetRegistry.load(repo_root / "targets.yaml")
 
 
-async def test_full_run_through_every_state(repo: Repository, registry: TargetRegistry,
-                                            tmp_path: Path) -> None:  # fmt: skip
-    llm = ScriptedLLM([PLAN, *[author] * 15])
+async def test_full_run_through_every_state(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    llm = ScriptedLLM([PLAN, *[author] * 20])
     sandbox = FakeSandbox(failing={"test_tc001_x"})
     engine = make_engine_for(repo, registry, tmp_path, llm, sandbox)
     run_id = await new_run(repo, registry)
 
     run = await engine.drive(run_id)
 
-    assert run.state == RunState.COMPLETED
+    assert run.state == RunState.AWAITING_APPROVAL  # a bug report waits for a human
     transitions = [e.to_state for e in await repo.events(run_id) if e.kind == "transition"]
     assert transitions == [
-        "planning", "exploring", "authoring", "executing", "reporting", "completed",
-    ]  # fmt: skip
+        "planning",
+        "exploring",
+        "authoring",
+        "executing",
+        "triaging",
+        "reporting",
+        "awaiting_approval",
+    ]
     assert set(await repo.test_files(run_id)) == {
-        "us04/test_us04.py", "us08/test_us08.py", "us09_ui/test_us09_ui.py",
-    }  # fmt: skip
-    # 1 plan + 3 exploring + 3 stories x 4 calls
-    assert run.cost_usd == pytest.approx(0.16)
-    assert set(run.cost_by_agent) == {"planner", "explorer", "author", "author-ui"}
+        "us04/test_us04.py",
+        "us08/test_us08.py",
+        "us09_ui/test_us09_ui.py",
+    }
+    # 1 plan + 3 exploring + 3 stories x 4 calls + 1 triage + 1 report
+    assert run.cost_usd == pytest.approx(0.18)
+    assert set(run.cost_by_agent) == {
+        "planner",
+        "explorer",
+        "author",
+        "author-ui",
+        "triage",
+        "reporter",
+    }
     assert run.sitemap is not None
     assert run.sitemap["pages"][0]["route"] == "/cart"
     status = await repo.story_status(run_id)
     assert status["US-09:ui"].status == "done"
-    assert run.execution is not None
-    assert run.execution["summary"]["failed"] == 1
+    [failure] = await repo.failures(run_id)
+    assert failure.reruns == {"outcomes": ["failed", "failed", "failed"]}
+    assert (failure.verdict, failure.status, failure.decided_by) == (
+        "product_bug",
+        "confirmed",
+        "analyst",
+    )
+    [bug] = await repo.bug_reports(run_id)
+    assert bug.title == "Discount is truncated instead of rounded"
+    assert bug.criterion_id == "AC-08.3"
+    assert "## Steps to reproduce" in bug.body
+    assert "us08.test_us08::test_tc001_x" in bug.body
     assert run.report is not None
-    assert "us08.test_us08::test_tc001_x** (AC-08.3 · rounding)" in run.report
+    assert "## Triage (1 failures)" in run.report
     assert (tmp_path / "runs" / run_id / "report.md").read_text() == run.report
-    executed = [r for r in sandbox.requests if not r.pytest_args]
-    assert executed[0].tests_dir == tmp_path / "runs" / run_id / "suite"
+    reruns = [r for r in sandbox.requests if r.select]
+    assert len(reruns) == 3
+    assert reruns[0].select == ["us08/test_us08.py::test_tc001_x"]
 
 
 async def test_resume_after_crash_skips_finished_work(

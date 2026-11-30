@@ -39,13 +39,24 @@ class Settings(BaseSettings):
     # Bearer token for the REST API. The API refuses every request until it is set.
     api_token: SecretStr | None = None
     worker_lease_s: float = 30.0
+    # Ed25519 keys for approval tokens (`proofline keys generate`). The API signs with
+    # the private key; tracker-mcp verifies with the public key (ADR-009).
+    approval_private_key: SecretStr | None = None
+    approval_public_key: str | None = None
 
     max_usd_per_run: float = 1.50
     max_minutes_per_run: float = 60.0
     max_tool_calls_per_turn: int = 40
     parallel_authors: int = 3
 
-    @field_validator("llm_temperature", "llm_reasoning_effort", "api_token", mode="before")
+    @field_validator(
+        "llm_temperature",
+        "llm_reasoning_effort",
+        "api_token",
+        "approval_private_key",
+        "approval_public_key",
+        mode="before",
+    )
     @classmethod
     def _empty_means_unset(cls, value: Any) -> Any:
         return None if value == "" else value

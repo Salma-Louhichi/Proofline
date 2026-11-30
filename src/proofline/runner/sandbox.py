@@ -20,11 +20,11 @@ import time
 import uuid
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from proofline.guardrails.targets import Target
 from proofline.runner.junit import JUnitError, parse_junit_file
-from proofline.runner.models import RunSummary, SandboxResult
+from proofline.runner.models import RunSummary, SandboxResult, is_safe_node
 
 CONTAINER_TESTS = "/work/tests"
 CONTAINER_ARTIFACTS = "/artifacts"
@@ -50,6 +50,17 @@ class SandboxRequest(BaseModel):
     limits: SandboxLimits = Field(default_factory=SandboxLimits)
     run_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
     pytest_args: list[str] = Field(default_factory=list)
+    select: list[str] = Field(
+        default_factory=list, description="Run only these pytest node ids (default: everything)."
+    )
+
+    @field_validator("select")
+    @classmethod
+    def _safe_nodes(cls, nodes: list[str]) -> list[str]:
+        bad = [n for n in nodes if not is_safe_node(n)]
+        if bad:
+            raise ValueError(f"not a plain pytest node id: {bad[0]!r}")
+        return nodes
 
 
 def container_name(run_id: str) -> str:
@@ -90,6 +101,7 @@ def build_docker_command(request: SandboxRequest, docker: str = "docker") -> lis
         request.image,
         f"--timeout={limits.per_test_timeout_s}",
         *request.pytest_args,
+        *([f"{CONTAINER_TESTS}/{n}" for n in request.select] or [CONTAINER_TESTS]),
     ]
     return command
 

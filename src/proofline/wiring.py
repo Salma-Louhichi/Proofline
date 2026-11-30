@@ -72,6 +72,7 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
             sandbox_network=settings.sandbox_network,
             playwright_mcp_image=settings.playwright_mcp_image,
             docker_binary=settings.docker_binary,
+            approval_public_key=settings.approval_public_key,
         ),
     )
     return App(settings, repo, registry, engine)

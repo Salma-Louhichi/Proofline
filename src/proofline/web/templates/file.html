@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ path }}{% endblock %}
+{% block content %}
+<p><a href="/review/{{ run_id }}">← Run {{ run_id }}</a></p>
+<h1><code>{{ path }}</code></h1>
+<pre>{{ content }}</pre>
+{% endblock %}

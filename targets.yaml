@@ -8,3 +8,10 @@ targets:
     description: ShopLite benchmark app on the internal sandbox network (docker compose).
     stories: benchmark/shoplite/stories.yaml
     openapi: benchmark/shoplite/openapi.json
+  - name: shoplite-demo
+    owner: Salma Louhichi
+    base_url: http://shoplite-demo:8000
+    test_env: true
+    description: ShopLite with seeded bugs applied (`proofline bench serve B07 B10 ...`), for demos.
+    stories: benchmark/shoplite/stories.yaml
+    openapi: benchmark/shoplite/openapi.json

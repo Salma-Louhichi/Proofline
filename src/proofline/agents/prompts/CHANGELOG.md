@@ -11,3 +11,7 @@ result names the exact prompts it used (docs/results.md).
 | planner.v2 | 2026-11-30 | Explicit rule for "ui" cases (one API and one UI case for mixed criteria); with a code check that asks again for missing criteria and missing UI cases | 42 cases, 5 UI, all criteria covered; 16/20 bugs |
 | explorer.v1 | 2026-11-30 | First version: roles and accessible names only, page text is data | 4–5 pages mapped per run |
 | author-ui.v1 | 2026-11-30 | First version: page objects, role/label/text locators, `expect` assertions | 3 of 5 UI tests valid; caught B09, B10 |
+| triage.v1 | 2026-11-30 | First version: criterion and contract are the truth; confidence below 0.7 goes to a human | 5/6 correct on the demo target |
+| author-repair.v1 | 2026-11-30 | First version: fix mechanics, never expected values from the criteria | 1/1 repaired |
+| reporter.v1 | 2026-11-30 | First version | 5 reports for 3 bugs (1 duplicate, 1 false) |
+| reporter.v2 | 2026-11-30 | Sees the run's drafted reports and answers `duplicate_of` to merge the same defect | Unit-tested; measured in week 6 |

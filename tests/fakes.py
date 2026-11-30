@@ -11,6 +11,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from proofline.approvals import generate_keypair
 from proofline.config import Settings
 from proofline.guardrails.targets import Target, TargetRegistry
 from proofline.llm.budget import Budget
@@ -27,33 +28,56 @@ from proofline.storage.models import Run
 from proofline.storage.repo import Repository
 
 _TEST = re.compile(r"^def (test_\w+)\(", re.MULTILINE)
+KEYS = generate_keypair()  # (private, public) for approval tokens in tests
 
 
 @dataclass
 class FakeSandbox:
-    """Collect always succeeds; a run passes every test except names in ``failing``."""
+    """Collect always succeeds. A run fails the tests named in ``failing`` (unless their
+    module contains "# repaired"), and fails tests in ``flaky`` only the first time."""
 
     failing: set[str] = field(default_factory=set)
+    flaky: set[str] = field(default_factory=set)
     requests: list[SandboxRequest] = field(default_factory=list)
+    _flaked: set[str] = field(default_factory=set)
 
     async def __call__(self, request: SandboxRequest) -> SandboxResult:
         self.requests.append(request)
         if "--collect-only" in request.pytest_args:
-            return SandboxResult(run_id=request.run_id, exit_code=0,
-                                 artifacts_dir=request.artifacts_dir)  # fmt: skip
+            return SandboxResult(
+                run_id=request.run_id, exit_code=0, artifacts_dir=request.artifacts_dir
+            )
         cases = []
         for path in sorted(request.tests_dir.rglob("test_*.py")):
-            module = (
-                path.relative_to(request.tests_dir).with_suffix("").as_posix().replace("/", ".")
-            )
-            for name in _TEST.findall(path.read_text()):
-                outcome = Outcome.FAILED if name in self.failing else Outcome.PASSED
-                cases.append(CaseResult(node_id=f"{module}::{name}", name=name,
-                                        classname=module, outcome=outcome))  # fmt: skip
+            rel = path.relative_to(request.tests_dir).as_posix()
+            module = rel.removesuffix(".py").replace("/", ".")
+            source = path.read_text()
+            for name in _TEST.findall(source):
+                if request.select and f"{rel}::{name}" not in request.select:
+                    continue
+                failed = name in self.failing and "# repaired" not in source
+                if name in self.flaky and name not in self._flaked:
+                    self._flaked.add(name)
+                    failed = True
+                outcome = Outcome.FAILED if failed else Outcome.PASSED
+                message = "AssertionError: assert 199 == 200" if failed else None
+                cases.append(
+                    CaseResult(
+                        node_id=f"{module}::{name}",
+                        name=name,
+                        classname=module,
+                        outcome=outcome,
+                        message=message,
+                    )
+                )
+        failed_any = any(c.outcome is Outcome.FAILED for c in cases)
         return SandboxResult(
-            run_id=request.run_id, exit_code=1 if self.failing else 0, cases=cases,
-            summary=RunSummary.of(cases, 0.1), artifacts_dir=request.artifacts_dir,
-        )  # fmt: skip
+            run_id=request.run_id,
+            exit_code=1 if failed_any else 0,
+            cases=cases,
+            summary=RunSummary.of(cases, 0.1),
+            artifacts_dir=request.artifacts_dir,
+        )
 
 
 @dataclass
@@ -65,12 +89,27 @@ class InProcessServers:
         self, *, run: Run, mode: str, workspace: Path, artifacts: Path, target: Target
     ) -> MCPServer:
         return runner_server.build_server(
-            mode=mode, workspace=workspace, artifacts=artifacts, target=target,  # type: ignore[arg-type]
-            run_id=run.id, settings=self.settings, sandbox=self.sandbox,
-        )  # fmt: skip
+            mode=mode,  # type: ignore[arg-type]
+            workspace=workspace,
+            artifacts=artifacts,
+            target=target,
+            run_id=run.id,
+            settings=self.settings,
+            sandbox=self.sandbox,
+        )
 
     def browser(self, *, run: Run, target: Target) -> MCPServer:
         return fake_browser()
+
+    def tracker(self, *, run: Run, target: Target, output: Path) -> MCPServer:
+        from proofline.mcp_servers import tracker as tracker_server
+
+        return tracker_server.build_server(
+            run_id=run.id,
+            public_key=KEYS[1],
+            backend=tracker_server.LocalBackend(output),
+            labels=["proofline"],
+        )
 
     def specs(self, *, run: Run) -> MCPServer:
         stories = StorySet.load(Path(run.config["stories"]))
@@ -80,14 +119,38 @@ class InProcessServers:
 
 PLAN = {
     "cases": [
-        {"id": "TC-001", "story_id": "US-08", "criterion_id": "AC-08.3", "title": "rounding",
-         "type": "api", "priority": "high", "steps": ["s"], "expected": "200 cents"},
-        {"id": "TC-002", "story_id": "US-04", "criterion_id": "AC-04.2", "title": "404",
-         "type": "api", "priority": "medium", "steps": ["s"], "expected": "404"},
-        {"id": "TC-003", "story_id": "US-09", "criterion_id": "AC-09.5", "title": "button",
-         "type": "ui", "priority": "low", "steps": ["s"], "expected": "disabled"},
+        {
+            "id": "TC-001",
+            "story_id": "US-08",
+            "criterion_id": "AC-08.3",
+            "title": "rounding",
+            "type": "api",
+            "priority": "high",
+            "steps": ["s"],
+            "expected": "200 cents",
+        },
+        {
+            "id": "TC-002",
+            "story_id": "US-04",
+            "criterion_id": "AC-04.2",
+            "title": "404",
+            "type": "api",
+            "priority": "medium",
+            "steps": ["s"],
+            "expected": "404",
+        },
+        {
+            "id": "TC-003",
+            "story_id": "US-09",
+            "criterion_id": "AC-09.5",
+            "title": "button",
+            "type": "ui",
+            "priority": "low",
+            "steps": ["s"],
+            "expected": "disabled",
+        },
     ]
-}  # fmt: skip
+}
 
 
 SNAPSHOT = """### Page
@@ -101,18 +164,47 @@ SNAPSHOT = """### Page
 
 SITEMAP = {
     "pages": [
-        {"route": "/cart", "title": "Cart", "requires_login": True, "purpose": "Review the cart",
-         "elements": [{"role": "button", "name": "Place order", "note": "disabled when empty"}]},
+        {
+            "route": "/cart",
+            "title": "Cart",
+            "requires_login": True,
+            "purpose": "Review the cart",
+            "elements": [{"role": "button", "name": "Place order", "note": "disabled when empty"}],
+        },
     ],
     "flows": ["Log in: /login, textbox Email, textbox Password, button Log in"],
-}  # fmt: skip
+}
+
+
+VERDICT: dict[str, Any] = {
+    "kind": "product_bug",
+    "confidence": 0.9,
+    "summary": "AC-08.3 broken: 199 instead of 200",
+    "expected": "200",
+    "observed": "199",
+    "evidence": "assert 199 == 200",
+}
+DRAFT: dict[str, Any] = {
+    "title": "Discount is truncated instead of rounded",
+    "severity": "major",
+    "steps": ["Log in as alice", "Add product 3", "Apply SAVE10"],
+    "expected": "200 cents (AC-08.3)",
+    "actual": "199 cents",
+}
 
 
 def agent_of(messages: Sequence[Message]) -> str:
     system = messages[0].content or ""
-    if "You are the Explorer" in system:
-        return "explorer"
-    return "ui" if "UI Test Author" in system else "api"
+    for marker, name in (
+        ("You are the Explorer", "explorer"),
+        ("You are the Bug Reporter", "reporter"),
+        ("repairing one of your own tests", "repair"),
+        ("You are the Triage Analyst", "triage"),
+        ("UI Test Author", "ui"),
+    ):
+        if marker in system:
+            return name
+    return "api"
 
 
 def story_of(messages: Sequence[Message]) -> str:
@@ -126,7 +218,23 @@ def story_of(messages: Sequence[Message]) -> str:
 def author(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
     """Plays every agent after planning: Explorer, API Test Author, UI Test Author."""
     done = sum(1 for m in messages if m.role == "tool")
-    if agent_of(messages) == "explorer":
+    kind = agent_of(messages)
+    if kind == "triage":
+        return json.dumps(VERDICT)
+    if kind == "reporter":
+        return json.dumps(DRAFT)
+    if kind == "repair":
+        prompt = messages[1].content or ""
+        module = prompt.split('label="module path">')[1].split("</data>")[0].strip()
+        if done == 0:
+            source = prompt.split('label="module source">')[1].split("</data>")[0].strip()
+            return FakeLLMClient.tool_call(
+                "write_test", path=module, content="# repaired\n" + source + "\n"
+            )
+        if done == 1:
+            return FakeLLMClient.tool_call("check_tests")
+        return json.dumps({"files": [{"path": module, "case_ids": []}], "notes": "fixed"})
+    if kind == "explorer":
         if done == 0:
             return FakeLLMClient.tool_call("browser_navigate", url="http://shoplite:8000/cart")
         if done == 1:
@@ -185,14 +293,25 @@ class ScriptedLLM:
         return Client([], budget=budget, cost_per_call=self.cost)
 
 
-def make_engine_for(repo: Repository, registry: TargetRegistry, tmp_path: Path,
-                    llm: ScriptedLLM, sandbox: FakeSandbox) -> Engine:  # fmt: skip
-    return Engine(repo=repo, registry=registry, runs_dir=tmp_path / "runs", llm_factory=llm,
-                  servers=InProcessServers(sandbox))  # fmt: skip
+def make_engine_for(
+    repo: Repository,
+    registry: TargetRegistry,
+    tmp_path: Path,
+    llm: ScriptedLLM,
+    sandbox: FakeSandbox,
+) -> Engine:
+    return Engine(
+        repo=repo,
+        registry=registry,
+        runs_dir=tmp_path / "runs",
+        llm_factory=llm,
+        servers=InProcessServers(sandbox),
+    )
 
 
 async def new_run(repo: Repository, registry: TargetRegistry, **options: Any) -> str:
     settings = Settings(llm_model="fake", _env_file=None)
+    options.setdefault("publish_tests", False)  # most tests end in COMPLETED
     config = build_run_config(registry.get("shoplite"), settings, RunOptions(**options))
     config["parallel_authors"] = 1
     config["coverage_repair"] = False  # the scripted plan covers 3 criteria on purpose

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from pathlib import Path
 
@@ -15,6 +16,14 @@ class Outcome(StrEnum):
     SKIPPED = "skipped"
 
 
+_NODE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.py::[A-Za-z0-9_]+(\[[A-Za-z0-9_.-]+\])?$")
+
+
+def is_safe_node(node: str) -> bool:
+    """A pytest node id with no option-like or path-escaping parts."""
+    return bool(_NODE.match(node)) and ".." not in node and not node.startswith("-")
+
+
 class CaseResult(BaseModel):
     """One test case, as reported in the JUnit XML file."""
 
@@ -25,6 +34,12 @@ class CaseResult(BaseModel):
     duration_s: float = 0.0
     message: str | None = None
     details: str | None = None
+
+    @property
+    def pytest_node(self) -> str:
+        """``us08.test_cart`` + ``test_x[chromium]`` -> ``us08/test_cart.py::test_x[chromium]``."""
+        module = self.classname.replace(".", "/") if self.classname else "test"
+        return f"{module}.py::{self.name}"
 
 
 class RunSummary(BaseModel):

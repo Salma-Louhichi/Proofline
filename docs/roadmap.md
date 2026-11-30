@@ -45,10 +45,12 @@ Done when: UI tests find at least one seeded UI bug. ✅ B09 and B10 (and B08 th
 
 ## Week 5 (29 Dec–4 Jan): triage, repair and bug reports
 
-- [ ] Rerun logic and flaky detection in plain Python
-- [ ] Triage Analyst, repair loop (3 attempts), Bug Reporter with screenshots and traces
-- [ ] NEEDS_HUMAN queue and HTMX review pages
-- [ ] `tracker-mcp`: GitHub Issues and test PRs, blocked without an approval token
+- [x] Rerun logic and flaky detection in plain Python
+- [x] Triage Analyst, repair loop (3 attempts), Bug Reporter with screenshots and traces
+- [x] NEEDS_HUMAN queue and HTMX review pages
+- [x] `tracker-mcp`: GitHub Issues and test PRs, blocked without an approval token
+
+Done when: a seeded bug becomes an approved issue with steps to reproduce. ✅ Mechanism done and tested end to end; the live demo run's reports wait for a human reviewer.
 
 ## Week 6 (5–11 Jan): RAG, tracing and the benchmark
 

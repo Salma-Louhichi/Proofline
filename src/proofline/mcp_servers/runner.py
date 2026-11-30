@@ -88,7 +88,9 @@ def build_server(
     )
     batches = 0
 
-    async def run(args: list[str], tests_dir: Path | None = None) -> SandboxResult:
+    async def run(
+        args: list[str], tests_dir: Path | None = None, select: list[str] | None = None
+    ) -> SandboxResult:
         nonlocal batches
         batches += 1
         request = SandboxRequest(
@@ -100,6 +102,7 @@ def build_server(
             limits=SandboxLimits(timeout_s=settings.sandbox_timeout_s),
             run_id=f"{run_id}-{workspace.name}-{mode[0]}{batches:03d}",
             pytest_args=args,
+            select=select or [],
         )
         if sandbox is not None:
             return await sandbox(request)
@@ -126,8 +129,13 @@ def build_server(
     else:
 
         @server.tool()
-        async def run_tests() -> str:
-            """Run every test module in the workspace; returns the result as JSON."""
+        async def run_tests(select: list[str] | None = None) -> str:
+            """Run the workspace's tests (or only the given pytest node ids); returns JSON."""
+            if select:
+                try:
+                    return (await run([], select=select)).model_dump_json()
+                except ValueError as exc:
+                    raise ToolError(str(exc)) from exc
             folders = sorted(p for p in workspace.iterdir() if p.is_dir())
             loose = [p for p in workspace.glob("test_*.py")]
             if target.parallel_batches <= 1 or len(folders) <= 1 or loose:

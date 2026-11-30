@@ -1,0 +1,27 @@
+:root { --ink: #1c2026; --muted: #5f6b76; --line: #dde2e7; --bg: #f7f8f6; --ok: #1d6b47; --bad: #a3271d; --warn: #8a5a00; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+header { display: flex; justify-content: space-between; align-items: center; padding: .7rem 1.2rem; background: #fff; border-bottom: 1px solid var(--line); }
+header a { color: var(--ink); text-decoration: none; font-weight: 650; }
+main { max-width: 1040px; margin: 0 auto; padding: 1.2rem; }
+h1 { font-size: 1.35rem; margin: .2rem 0 1rem; } h2 { font-size: 1.1rem; margin: 1.6rem 0 .6rem; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: .9rem 1rem; margin-bottom: .8rem; }
+.meta { color: var(--muted); font-size: .88rem; }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+code, pre, textarea { font: 13px/1.45 ui-monospace, monospace; }
+pre { white-space: pre-wrap; background: #f2f4f2; padding: .6rem; border-radius: 4px; max-height: 26rem; overflow: auto; }
+textarea, input[type=text], input[type=password] { width: 100%; padding: .4rem; border: 1px solid var(--line); border-radius: 4px; }
+textarea { min-height: 14rem; }
+.row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
+button { font: inherit; padding: .35rem .8rem; border-radius: 4px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+button.approve { background: var(--ok); border-color: var(--ok); color: #fff; }
+button.reject { color: var(--bad); border-color: var(--bad); }
+.badge { display: inline-block; padding: 0 .45rem; border-radius: 3px; font-size: .8rem; border: 1px solid var(--line); }
+.badge.critical, .badge.rejected { color: var(--bad); border-color: var(--bad); }
+.badge.major { color: var(--warn); border-color: var(--warn); }
+.badge.approved, .badge.filed { color: var(--ok); border-color: var(--ok); }
+.notice { background: #e6f2ec; padding: .5rem .8rem; border-radius: 4px; }
+.error { background: #fbeae7; color: var(--bad); padding: .5rem .8rem; border-radius: 4px; }
+img.shot { max-width: 100%; border: 1px solid var(--line); border-radius: 4px; margin-top: .4rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

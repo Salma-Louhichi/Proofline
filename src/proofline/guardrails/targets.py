@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
@@ -22,6 +22,15 @@ _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 class UnknownTargetError(PolicyViolation):
     pass
+
+
+class TrackerConfig(BaseModel):
+    """Where approved bug reports and test pull requests go."""
+
+    kind: Literal["local", "github"] = "local"
+    repo: str | None = Field(default=None, pattern=r"^[\w.-]+/[\w.-]+$")
+    tests_path: str = "tests/proofline"
+    labels: list[str] = Field(default_factory=lambda: ["proofline", "bug"])
 
 
 class Target(BaseModel):
@@ -44,6 +53,7 @@ class Target(BaseModel):
             "state through the app (for example a reset endpoint)."
         ),
     )
+    tracker: TrackerConfig = Field(default_factory=TrackerConfig)
     stories: Path | None = Field(default=None, description="User stories (YAML) for this app.")
     openapi: Path | None = Field(default=None, description="OpenAPI document (JSON).")
 

@@ -6,6 +6,35 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
+Triage, repair, bug reports and human approval.
+
+### Added
+
+- TRIAGING state: every failure is rerun 3 times (flaky decided by code), rules
+  for sandbox-policy and environment failures, a Triage Analyst (`triage.v1`)
+  for the rest with confidence, a human queue below 0.7, and a repair loop
+  (`author-repair.v1`, at most 3 attempts per test).
+- Bug Reporter (`reporter.v1`, then `reporter.v2` with duplicate merging):
+  steps, expected, actual, evidence and screenshots in a fixed format.
+- Gates: optional plan review (PLAN_REVIEW) and approval of bug reports,
+  uncertain verdicts and the test PR (AWAITING_APPROVAL → PUBLISHING →
+  PUBLISHED / CLOSED). Parked runs are never claimed by workers.
+- Ed25519-signed approval tokens bound to the exact content; `tracker-mcp`
+  (local and GitHub backends) refuses to publish without a valid token.
+- Review pages (Jinja2 + vendored HTMX 2.0.4), review endpoints in the REST
+  API, and `proofline review`, `proofline resume`, `proofline keys generate`.
+- `proofline bench serve`: ShopLite with chosen seeded bugs as the
+  `shoplite-demo` target.
+- Safe test selection for reruns (validated pytest node ids).
+- Migration 0003 (failures, bug_reports, approvals); ADR-009, ADR-010.
+
+### Fixed
+
+- Jinja2 and python-multipart are now dependencies of Proofline itself (the
+  API container could not start the review pages).
+
 ## [0.3.0] - 2026-11-30
 
 UI testing and the full 20-bug benchmark: 16 of 20 seeded bugs found for $0.11.
@@ -107,7 +136,8 @@ with cost. gpt-5-mini found 8 of 8 seeded bugs for $0.09 per run.
   pre-commit, GitHub Actions CI, pip-audit, gitleaks.
 - Docs: PRD, security model, roadmap, ADR-001 to ADR-003.
 
-[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.1.0

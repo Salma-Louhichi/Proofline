@@ -36,7 +36,10 @@ proves it; the **Status** column says honestly what exists today.
 | Browser isolation | Playwright MCP runs per exploration in a throwaway container on the internal network (read-only, no capabilities, `no-new-privileges`, memory and process caps, `--allowed-origins` = target, in-memory profile); the Explorer gets no script evaluation, uploads or network tools | `test_playwright_mcp_container_reaches_only_the_target`, `test_explorer_only_gets_its_allowlisted_browser_tools`, `test_browser_container_is_locked_down` | ✅ |
 | Browser tests on read-only targets | Skipped by the sandbox plugin (a browser can submit forms) | `test_browser_tests_are_skipped_on_read_only_targets` | ✅ |
 | Least-privilege services | The API holds no LLM key and no Docker access; only the worker has both | `docker-compose.yml` | ✅ |
-| Human approval | `tracker-mcp` refuses to file issues or open PRs without a signed approval token | — | Planned (week 5) |
+| Human approval | Runs park until a human decides every bug report, uncertain verdict and the test PR. Approvals are Ed25519-signed by the API over the exact content; `tracker-mcp` (public key only) refuses missing, forged, expired, replayed or edited-after-approval tokens | `tests/unit/test_approvals_tracker.py`, `test_content_changed_after_approval_is_refused` | ✅ |
+| Review pages | API token exchanged for an HttpOnly, SameSite=Strict cookie; POSTs from another Origin refused; screenshots served only from the run's artifacts folder | `tests/unit/test_review_web.py` | ✅ |
+| Secrets per process | GitHub token only in `tracker-mcp` (`PROOFLINE_TRACKER_*`); signing key only in the API; LLM key only in the worker | `test_tracker_gets_the_github_token_but_runner_does_not`, `docker-compose.yml` | ✅ |
+| Rerun selection | Reruns pass pytest node ids that are validated (no options, no `..`) before reaching `docker run` | `test_unsafe_selections_are_refused` | ✅ |
 | Secrets | `.env` locally (git-ignored, mode 600); API keys masked before any prompt; pattern-based masking for logs and traces; Key Vault in the cloud | `test_client_prices_charges_and_redacts`, `test_redactor_masks_registered_secrets_and_patterns` | Partial (Key Vault in week 7) |
 | Cloud access | GitHub Actions → Azure with OIDC federated credentials; manual approval on deploy | — | Planned (week 7) |
 

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 PROMPT_VERSION = "author.v2"
 UI_PROMPT_VERSION = "author-ui.v1"
+REPAIR_PROMPT_VERSION = "author-repair.v1"
 TOOL_NAMES = frozenset({"write_test", "check_tests", "search_specs", "get_story", "get_openapi"})
 
 
@@ -73,6 +74,43 @@ async def author_tests(
         client=client,
         budget=budget,
         system=load_prompt(UI_PROMPT_VERSION if sitemap_text is not None else PROMPT_VERSION),
+        user=user,
+        output_model=AuthoredTests,
+        tools=tools,
+    )
+
+
+async def repair_test(
+    *,
+    client: LLMClient,
+    budget: Budget,
+    module_path: str,
+    module_source: str,
+    failure: str,
+    analysis: str,
+    criterion: str,
+    tools: Sequence[Tool],
+) -> AgentResult[AuthoredTests]:
+    """Fix one test the Triage Analyst judged wrong. Never weakens the criterion's assertion."""
+    allowed = {"write_test", "check_tests", "get_story", "get_openapi", "search_specs"}
+    unknown = {t.spec.name for t in tools} - allowed
+    if unknown:
+        raise ValueError(f"tools not allowed for test repair: {sorted(unknown)}")
+    user = "\n\n".join(
+        [
+            quote("module path", module_path),
+            quote("module source", module_source),
+            quote("acceptance criterion", criterion),
+            quote("failure", failure[-4000:]),
+            quote("triage analysis", analysis),
+            "Repair the test now.",
+        ]
+    )
+    return await run_agent(
+        name="repair",
+        client=client,
+        budget=budget,
+        system=load_prompt(REPAIR_PROMPT_VERSION),
         user=user,
         output_model=AuthoredTests,
         tools=tools,
