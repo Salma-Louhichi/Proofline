@@ -104,7 +104,7 @@ def login(
         token = shop.login(email, password)
     except AuthError:
         return _render(
-            request, "login.html", None, 401, error="Invalid email or password.", email=email
+            request, "login.html", None, 401, error="Login failed.", email=email
         )
     response = _see_other("/")
     response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax")
