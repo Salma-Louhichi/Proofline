@@ -1,0 +1,62 @@
+name: bench
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Configuration label in the results
+        default: weekly
+
+permissions:
+  contents: write # commits the results
+  id-token: write # OIDC → Azure, to read the LLM key from Key Vault at run time
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: LLM settings from Key Vault (masked, never stored)
+        run: |
+          key=$(az keyvault secret show --vault-name "${{ vars.KEY_VAULT_NAME }}" -n llm-api-key --query value -o tsv)
+          echo "::add-mask::$key"
+          {
+            echo "PROOFLINE_LLM_API_KEY=$key"
+            echo "PROOFLINE_LLM_BASE_URL=${{ vars.AZURE_OPENAI_ENDPOINT }}openai/v1/"
+            echo "PROOFLINE_LLM_MODEL=gpt-5-mini"
+            echo "PROOFLINE_LLM_REASONING_EFFORT=low"
+          } >> "$GITHUB_ENV"
+      - name: Build images
+        env:
+          PROOFLINE_API_TOKEN: ci-only
+          POSTGRES_PASSWORD: ci-only
+        run: docker compose build shoplite && docker compose --profile build-only build runner
+      - name: Network
+        run: docker network create --internal proofline-sandbox
+      - name: Benchmark (hard cap $5)
+        run: uv run proofline bench run --label "${{ inputs.label || 'weekly' }}" | tee bench.log
+      - name: Commit results
+        run: |
+          out=$(ls -dt runs/bench-* | head -1)
+          mkdir -p docs/results/weekly
+          cp "$out/bench.md" "docs/results/weekly/$(date -u +%Y-%m-%d).md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/weekly
+          git commit -m "chore(bench): weekly benchmark results" && git push || echo "nothing to commit"

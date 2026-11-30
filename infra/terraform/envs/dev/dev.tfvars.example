@@ -1,0 +1,4 @@
+# Copy to dev.tfvars (git-ignored) or pass TF_VAR_* variables.
+subscription_id = "<subscription id>"
+# Optional: a fine-grained GitHub token for tracker-mcp (issues and test PRs).
+# tracker_github_token = "<token>"

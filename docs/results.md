@@ -133,3 +133,34 @@ Full report: [gpt-5-mini-ui-20-bugs](results/2026-11-30/gpt-5-mini-ui-20-bugs.md
 
 Full report: [gpt-5-mini-triage-demo](results/2026-11-30/gpt-5-mini-triage-demo.md).
 The drafted reports are waiting in the review queue for a human decision.
+
+## 2026-11-30: v0.5.0, the full benchmark (`proofline bench run`)
+
+The benchmark now runs the real engine end to end: it generates the suite once
+on a fresh clean ShopLite (planning, RAG, exploration, authoring, execution,
+triage and repairs), then replays that suite on each of the 20 bug variants
+through execute, rerun, triage and reporting, with repairs off so a model
+cannot "fix" a test to match a bug. Scoring is automatic against `bugs.yaml`.
+gpt-5-mini, prompts `planner.v2`, `explorer.v1`, `author.v2`, `author-ui.v1`,
+`triage.v1`, `author-repair.v1`, `reporter.v2`; RAG on (`spec_context: rag`).
+
+| Configuration | Bugs found | False reports | Triage accuracy | Coverage | $ per run | Minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Full Proofline (gpt-5-mini, RAG) | **14 / 20** | 3 | 92% | 31 / 37 | **$0.24** | 15 |
+
+By type: API logic 4/6, auth 3/4, UI 3/4, data 1/3, error handling 3/3.
+Full table: [bench-full](results/2026-11-30/bench-full.md).
+
+- **Repair loop**: 34 of 41 generated tests were valid on the clean app at
+  first run; the loop repaired all 6 test bugs it tried (40 / 41 after repair).
+- **Scoring is strict**: a bug counts as found only through a report on the
+  bug's own story. B01 (subtotal ignores quantities) was reported, but under
+  checkout (US-09), so it counts as a miss *and* a false report.
+- **False reports**: 1 on the clean app, 1 for B01 (above), 1 extra report on
+  B04's variant.
+- **Misses**: B12 (anonymous cart redirect), B13 (customer can change prices),
+  B15 (UTC offset), B16 (page overlap), B19 (case-sensitive search): no test
+  exercised the exact behaviour. These are the targets for the next prompt
+  iteration, measured against this table.
+- Cost: $0.21 to generate the suite (once) plus about $0.003 per variant for
+  triage and reports.

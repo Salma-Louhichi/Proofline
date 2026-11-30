@@ -1,0 +1,42 @@
+# checkov runs on every infra PR (.github/workflows/infra.yml). Each skipped check
+# below is a deliberate trade-off for a dev environment on a $100 student credit,
+# not an oversight; docs/cost-assessment.md lists what production would change.
+skip-check:
+  # Private endpoints (~$7/month each) for PostgreSQL, Key Vault, Storage, ACR,
+  # Search and OpenAI; the dev stack uses public endpoints with identity or key auth.
+  - CKV2_AZURE_57   # PostgreSQL private endpoint
+  - CKV2_AZURE_32   # Key Vault private endpoint
+  - CKV2_AZURE_33   # Storage private endpoint
+  - CKV_AZURE_189   # Key Vault public network access
+  - CKV_AZURE_109   # Key Vault firewall rules
+  - CKV_AZURE_139   # ACR public network access (Premium only)
+  - CKV_AZURE_124   # Search public network access
+  - CKV_AZURE_134   # OpenAI public network access
+  - CKV2_AZURE_26   # PostgreSQL "allow Azure services" rule (no VNet integration in dev)
+  # Redundancy and backups beyond what a disposable dev environment needs.
+  - CKV_AZURE_136   # PostgreSQL geo-redundant backups
+  - CKV_AZURE_206   # Storage replication (LRS is enough for 30-day artifacts)
+  - CKV_AZURE_233   # ACR zone redundancy (Premium)
+  - CKV_AZURE_165   # ACR geo-replication (Premium)
+  - CKV_AZURE_208   # Search SLA for index updates (needs 2+ replicas)
+  - CKV_AZURE_209   # Search SLA for queries (needs 3+ replicas)
+  # ACR Premium-only features; images are scanned by pip-audit/pins instead.
+  - CKV_AZURE_163   # vulnerability scanning (Defender)
+  - CKV_AZURE_164   # content trust
+  - CKV_AZURE_166   # quarantine
+  - CKV_AZURE_167   # retention policy for untagged manifests
+  - CKV_AZURE_237   # dedicated data endpoints
+  # Key Vault purge protection would block `terraform destroy` + recreate in dev.
+  - CKV_AZURE_42
+  - CKV_AZURE_110
+  # Customer-managed keys (platform-managed keys in dev).
+  - CKV2_AZURE_1
+  - CKV2_AZURE_22
+  # OpenAI: the worker uses a key from Key Vault (managed identity is the next step).
+  - CKV_AZURE_236   # disable local auth
+  - CKV_AZURE_238   # account managed identity
+  - CKV_AZURE_247   # data loss prevention (outbound restrictions)
+  - CKV_AZURE_207   # Search managed identity (it reads nothing)
+  # Storage diagnostic logging (Queue unused; Blob read logs cost more than they show).
+  - CKV_AZURE_33
+  - CKV2_AZURE_21

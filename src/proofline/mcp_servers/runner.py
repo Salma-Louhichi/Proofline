@@ -22,7 +22,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.paths import write_in_scope
-from proofline.guardrails.targets import Target, TargetRegistry
+from proofline.guardrails.targets import Target
+from proofline.runner.aca import AcaSandbox
 from proofline.runner.models import CaseResult, RunSummary, SandboxResult
 from proofline.runner.sandbox import (
     LOG_TAIL_CHARS,
@@ -106,7 +107,25 @@ def build_server(
         )
         if sandbox is not None:
             return await sandbox(request)
+        if remote is not None:
+            return await remote(request)
         return await run_in_sandbox(request, docker=settings.docker_binary)
+
+    remote: SandboxFn | None = None
+    if sandbox is None and settings.sandbox_backend == "aca":
+        if not (
+            settings.api_internal_url and settings.remote_sandbox_token and settings.aca_job_id
+        ):
+            raise RuntimeError(
+                "aca backend needs PROOFLINE_API_INTERNAL_URL, "
+                "PROOFLINE_REMOTE_SANDBOX_TOKEN and PROOFLINE_ACA_JOB_ID"
+            )
+        remote = AcaSandbox(
+            api_url=settings.api_internal_url,
+            sandbox_token=settings.remote_sandbox_token.get_secret_value(),
+            job_id=settings.aca_job_id,
+            image=settings.runner_image,
+        )
 
     if mode == "author":
 
@@ -156,9 +175,7 @@ def build_server(
 def main() -> None:  # pragma: no cover - exercised through the stdio integration test
     settings = Settings()
     env = os.environ
-    target = TargetRegistry.load(Path(env["PROOFLINE_MCP_TARGETS_FILE"])).get(
-        env["PROOFLINE_MCP_TARGET"]
-    )
+    target = Target.model_validate_json(env["PROOFLINE_MCP_TARGET_JSON"])
     mode = env["PROOFLINE_MCP_MODE"]
     if mode not in ("author", "executor"):
         raise SystemExit(f"unknown mode {mode!r}")

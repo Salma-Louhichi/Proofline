@@ -191,3 +191,22 @@ def test_tracker_gets_the_github_token_but_runner_does_not(
     )
     assert "PROOFLINE_TRACKER_GITHUB_TOKEN" not in (runner.env or {})
     assert (tracker_params.env or {})["PROOFLINE_TRACKER_GITHUB_TOKEN"] == "ghp_secret"
+
+
+def test_pem_keys_from_terraform_work_too() -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = Ed25519PrivateKey.generate()
+    private_pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    public_pem = (
+        key.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
+    tok = token(private=private_pem)
+    assert verify(public_pem, tok, run_id="r1", kind="issue", item_id="1", content="t\n\nb")
+    with pytest.raises(ApprovalError):
+        verify(PUBLIC, tok, run_id="r1", kind="issue", item_id="1", content="t\n\nb")

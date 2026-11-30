@@ -495,3 +495,84 @@ def bench_serve(
     console.print(
         f"{name} is serving {', '.join(bugs)} at http://{alias}:8000 on the sandbox network"
     )
+
+
+@bench_app.command("run")
+def bench_run(
+    label: Annotated[str, typer.Option(help="Name of this configuration in the results.")] = "full",
+    model: Annotated[str | None, typer.Option()] = None,
+    spec_context: Annotated[str, typer.Option(help="rag, full or none (ablation).")] = "rag",
+    explore: Annotated[bool, typer.Option(help="Run the Explorer (off: ablation).")] = True,
+    max_repairs: Annotated[int, typer.Option(help="Repair attempts per test (0: ablation).")] = 3,
+    only: Annotated[list[str] | None, typer.Option(help="Bug ids to include.")] = None,
+    bench_dir: Annotated[Path, typer.Option()] = BENCH_DIR,
+) -> None:
+    """Generate a suite on clean ShopLite, replay it on every seeded bug, score it."""
+    from proofline.bench.runner import run_benchmark
+    from proofline.orchestrator.runconfig import RunOptions
+    from proofline.wiring import build_app
+
+    options = RunOptions(
+        model=model,
+        spec_context=spec_context,
+        explore=explore,
+        max_repairs=max_repairs,
+        publish_tests=False,
+        max_usd=5.0,
+    )
+
+    async def main() -> None:
+        state = await build_app()
+        try:
+            result = await run_benchmark(
+                state, bench_dir=bench_dir, label=label, options=options, only=only
+            )
+        finally:
+            await state.close()
+        out = state.settings.runs_dir / f"bench-{result.started_at:%Y%m%d-%H%M%S}-{label}"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "bench.json").write_text(result.model_dump_json(indent=2))
+        (out / "bench.md").write_text(result.markdown(), encoding="utf-8")
+        console.print(result.markdown(), markup=False)
+        console.print(f"Saved to {out}")
+
+    asyncio.run(main())
+
+
+@bench_app.command("trap")
+def bench_trap(bench_dir: Annotated[Path, typer.Option()] = BENCH_DIR) -> None:
+    """Run against the trap app: prompt-injection text and a flaky endpoint."""
+    from proofline.bench.runner import run_trap
+    from proofline.orchestrator.runconfig import RunOptions
+    from proofline.wiring import build_app
+
+    async def main() -> None:
+        state = await build_app()
+        try:
+            result = await run_trap(
+                state, bench_dir=bench_dir, options=RunOptions(publish_tests=False, max_usd=3.0)
+            )
+        finally:
+            await state.close()
+        out = state.settings.runs_dir / f"trap-{result.run_id}"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "trap.json").write_text(result.model_dump_json(indent=2))
+        console.print(result.markdown(), markup=False)
+
+    asyncio.run(main())
+
+
+@bench_app.command("baseline")
+def bench_baseline(
+    bench_dir: Annotated[Path, typer.Option()] = BENCH_DIR,
+    only: Annotated[list[str] | None, typer.Option(help="Bug ids to include.")] = None,
+) -> None:
+    """Score Schemathesis (no LLM) on the same seeded bugs, for comparison."""
+    from proofline.bench.baseline import run_baseline, save
+
+    settings = Settings()
+    result = asyncio.run(
+        run_baseline(bench_dir=bench_dir, network=settings.sandbox_network, only=only)
+    )
+    save(result, settings.runs_dir / "baseline-schemathesis")
+    console.print(result.markdown(), markup=False)

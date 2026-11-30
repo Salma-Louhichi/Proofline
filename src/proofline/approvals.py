@@ -63,8 +63,27 @@ def generate_keypair() -> tuple[str, str]:
     return base64.b64encode(private).decode(), base64.b64encode(public).decode()
 
 
+def _private(key: str) -> Ed25519PrivateKey:
+    """Raw base64 (``proofline keys generate``) or PEM (Terraform's ``tls_private_key``)."""
+    if key.lstrip().startswith("-----BEGIN"):
+        loaded = serialization.load_pem_private_key(key.encode(), password=None)
+        if not isinstance(loaded, Ed25519PrivateKey):
+            raise ApprovalError("approval key is not Ed25519")
+        return loaded
+    return Ed25519PrivateKey.from_private_bytes(base64.b64decode(key))
+
+
+def _public(key: str) -> Ed25519PublicKey:
+    if key.lstrip().startswith("-----BEGIN"):
+        loaded = serialization.load_pem_public_key(key.encode())
+        if not isinstance(loaded, Ed25519PublicKey):
+            raise ApprovalError("approval key is not Ed25519")
+        return loaded
+    return Ed25519PublicKey.from_public_bytes(base64.b64decode(key))
+
+
 def sign(private_key_b64: str, claims: ApprovalClaims) -> str:
-    key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(private_key_b64))
+    key = _private(private_key_b64)
     payload = json.dumps(claims.model_dump(mode="json"), sort_keys=True).encode()
     return f"{_b64(payload)}.{_b64(key.sign(payload))}"
 
@@ -82,9 +101,7 @@ def verify(
     try:
         payload_part, signature_part = token.split(".", 1)
         payload, signature = _unb64(payload_part), _unb64(signature_part)
-        Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key_b64)).verify(
-            signature, payload
-        )
+        _public(public_key_b64).verify(signature, payload)
         claims = ApprovalClaims.model_validate_json(payload)
     except (ValueError, InvalidSignature) as exc:
         raise ApprovalError("approval token is invalid") from exc

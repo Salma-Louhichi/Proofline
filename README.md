@@ -54,17 +54,19 @@ Proofline is scored on [ShopLite](benchmark/shoplite), a small shop with
 [seeded bugs](benchmark/bugs.yaml), so the right answer is known. Each seeded
 bug is proven detectable by ShopLite's own tests in CI (`proofline bench check`).
 
-Latest (API + UI tests, all 20 seeded bugs, one run, 30 November 2026):
+Full benchmark (`proofline bench run`: the suite is generated once on clean
+ShopLite, then replayed on each of the 20 seeded bugs through execution,
+reruns, triage and bug reporting; scored automatically against the answer key):
 
-| Configuration | Bugs found | False alarms | Valid tests | Criteria covered | $ per run | Minutes |
+| Configuration | Bugs found | False reports | Triage accuracy | Coverage | $ per run | Minutes |
 | --- | --- | --- | --- | --- | --- | --- |
-| gpt-5-mini, API + UI | **16 / 20** | 4 | 38 / 42 | 33 / 37 | **$0.11** | 4.3 |
-| Schemathesis baseline (no LLM) | week 8 | | | | | |
+| Full Proofline (gpt-5-mini, RAG) | **14 / 20** | 3 | 92% | 31 / 37 | **$0.24** | 15 |
+| Ablations and the Schemathesis baseline | week 8 | | | | | |
 
-By type: API logic 6/6, auth 4/4, error handling 3/3, UI 2/4, data 1/3. The two
-missed UI bugs had tests that were themselves wrong (false alarms), which is
-what triage and the repair loop (week 5) are for. Earlier runs, ablations and
-caveats: [docs/results.md](docs/results.md).
+By type: error handling 3/3, API logic 4/6, auth 3/4, UI 3/4, data 1/3. The
+repair loop fixed 6 of 6 broken generated tests. Misses and false reports are
+explained in [docs/results.md](docs/results.md); the scoring counts a bug as
+found only through a report on the bug's own story.
 
 ## Quickstart
 

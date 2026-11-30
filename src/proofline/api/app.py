@@ -18,6 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from proofline import __version__, review
+from proofline.api import sandbox as sandbox_routes
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
 from proofline.llm.pricing import UnknownModelPriceError
@@ -298,5 +299,6 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
     api.include_router(web_routes.router)
+    api.include_router(sandbox_routes.router)
     api.mount("/review/static", web_routes.static, name="review-static")
     return api

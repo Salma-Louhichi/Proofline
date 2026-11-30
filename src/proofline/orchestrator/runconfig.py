@@ -7,7 +7,7 @@ resumed run (possibly on another worker) behaves exactly like the original.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,14 @@ class RunOptions(BaseModel):
     plan_review: bool = Field(default=False, description="Gate 1: a human approves the plan.")
     publish_tests: bool = Field(default=True, description="Propose the suite as a pull request.")
     max_repairs: int = Field(default=3, ge=0, le=3, description="Repair attempts per test.")
+    explore: bool = Field(default=True, description="Run the Explorer before UI authoring.")
+    spec_context: Literal["rag", "full", "none"] = Field(
+        default="rag",
+        description=(
+            "What the Test Author sees of the API contract: retrieved operations (rag), "
+            "the whole condensed spec (full), or nothing but the story (none, an ablation)."
+        ),
+    )
 
 
 def build_run_config(target: Target, settings: Settings, options: RunOptions) -> dict[str, Any]:
@@ -44,6 +52,8 @@ def build_run_config(target: Target, settings: Settings, options: RunOptions) ->
         "plan_review": options.plan_review,
         "publish_tests": options.publish_tests,
         "max_repairs": options.max_repairs,
+        "spec_context": options.spec_context,
+        "explore": options.explore,
         "stories": str(Path(target.stories).resolve()),
         "openapi": str(Path(target.openapi).resolve()),
     }

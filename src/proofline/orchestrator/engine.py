@@ -35,16 +35,24 @@ from proofline.agents.triage import (
 )
 from proofline.llm.budget import Budget, BudgetExceededError, BudgetLimits
 from proofline.llm.client import LLMClient
+from proofline.llm.pricing import PriceTable
+from proofline.llm.types import Usage
 from proofline.mcp_client import ServerSource, call_tool, mcp_tools, stdio_server
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
+from proofline.rag.chunks import Chunk, build_chunks, corpus_key
+from proofline.rag.search import HybridSearch
+from proofline.rag.store import JsonFileStore
 from proofline.report import ReportData, case_id_of, failures, render
 from proofline.runner.models import CaseResult, Outcome, SandboxResult
-from proofline.specs import StorySet, condense_openapi, load_openapi
+from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
 from proofline.storage.models import utcnow
+from proofline.telemetry import tracer
 from proofline.triage.rules import RERUNS, from_message, from_reruns
 
 if TYPE_CHECKING:
     from proofline.guardrails.targets import Target, TargetRegistry
+    from proofline.rag.embeddings import Embedder
+    from proofline.rag.store import VectorStore
     from proofline.storage.models import Failure, Run
     from proofline.storage.repo import Repository
 
@@ -115,6 +123,8 @@ class StdioToolServers:
     playwright_mcp_image: str = "mcr.microsoft.com/playwright/mcp"
     docker_binary: str = "docker"
     approval_public_key: str | None = None
+    # PROOFLINE_EMBEDDING_BASE_URL / _API_KEY / _MODEL for query embeddings in specs-mcp
+    embedding: dict[str, str] | None = None
 
     def tracker(self, *, run: Run, target: Target, output: Path) -> ServerSource:
         """The only process that gets the GitHub token (PROOFLINE_TRACKER_* variables)."""
@@ -151,21 +161,33 @@ class StdioToolServers:
                 "PROOFLINE_MCP_MODE": mode,
                 "PROOFLINE_MCP_WORKSPACE": str(workspace),
                 "PROOFLINE_MCP_ARTIFACTS": str(artifacts),
-                "PROOFLINE_MCP_TARGET": target.name,
-                "PROOFLINE_MCP_TARGETS_FILE": str(self.targets_file.resolve()),
+                # The exact target definition, fixed by the launcher (also covers targets
+                # registered at runtime, such as benchmark variants).
+                "PROOFLINE_MCP_TARGET_JSON": target.model_dump_json(),
                 "PROOFLINE_MCP_RUN_ID": run.id,
             },
             cwd=workspace,
+            # Remote sandbox (Azure): its API token, job id and the managed identity.
+            inherit_prefixes=(
+                "PROOFLINE_REMOTE_",
+                "PROOFLINE_ACA_",
+                "PROOFLINE_API_INTERNAL",
+                "IDENTITY_",
+                "AZURE_CLIENT_ID",
+                "MSI_",
+            ),
         )
 
     def specs(self, *, run: Run) -> ServerSource:
+        env = {
+            "PROOFLINE_MCP_STORIES": run.config["stories"],
+            "PROOFLINE_MCP_OPENAPI": run.config["openapi"],
+        }
+        index_file = run.config.get("index_file")
+        if index_file and self.embedding is not None:
+            env |= {"PROOFLINE_MCP_INDEX_FILE": index_file, **self.embedding}
         return stdio_server(
-            "proofline.mcp_servers.specs",
-            {
-                "PROOFLINE_MCP_STORIES": run.config["stories"],
-                "PROOFLINE_MCP_OPENAPI": run.config["openapi"],
-            },
-            cwd=Path(run.config["stories"]).parent,
+            "proofline.mcp_servers.specs", env, cwd=Path(run.config["stories"]).parent
         )
 
 
@@ -184,7 +206,13 @@ class Engine:
         runs_dir: Path,
         llm_factory: LLMFactory,
         servers: ToolServers,
+        embedder: Embedder | None = None,
+        vector_store: VectorStore | None = None,
+        prices: PriceTable | None = None,
     ) -> None:
+        self.embedder = embedder
+        self.vector_store = vector_store
+        self.prices = prices or PriceTable.load()
         self.repo = repo
         self.registry = registry
         self.runs_dir = runs_dir.resolve()
@@ -195,6 +223,16 @@ class Engine:
 
     async def drive(self, run_id: str) -> Run:
         """Advance the run until it reaches a terminal state. Safe to call again."""
+        with tracer().start_as_current_span("run") as span:
+            span.set_attribute("proofline.run_id", run_id)
+            run = await self._drive(run_id)
+            span.set_attribute("proofline.target", run.target)
+            span.set_attribute("proofline.state", run.state)
+            span.set_attribute("proofline.cost_usd", run.cost_usd)
+            span.set_attribute("proofline.llm_calls", run.llm_calls)
+            return run
+
+    async def _drive(self, run_id: str) -> Run:
         while True:
             run = await self.repo.get_run(run_id)
             state = RunState(run.state)
@@ -228,6 +266,7 @@ class Engine:
     async def _step(self, run: Run, state: RunState) -> None:
         steps = {
             RunState.QUEUED: self._start,
+            RunState.INDEXING: self._index,
             RunState.PLANNING: self._plan,
             RunState.EXPLORING: self._explore,
             RunState.AUTHORING: self._author,
@@ -236,9 +275,22 @@ class Engine:
             RunState.REPORTING: self._report,
             RunState.PUBLISHING: self._publish,
         }
-        await steps[state](run)
+        with tracer().start_as_current_span(f"step.{state}") as span:
+            span.set_attribute("proofline.run_id", run.id)
+            await steps[state](run)
 
     # -- helpers ----------------------------------------------------------------
+
+    async def _note_injections(self, run: Run, agent: str, snippets: list[str]) -> None:
+        """Instruction-like text inside data is logged (and counted by the benchmark)."""
+        if snippets:
+            await self.repo.record(
+                run.id,
+                "injection_detected",
+                agent=agent,
+                count=len(snippets),
+                snippets=[s[:200] for s in snippets[:5]],
+            )
 
     def run_dir(self, run: Run) -> Path:
         return self.runs_dir / run.id
@@ -272,9 +324,68 @@ class Engine:
 
     async def _start(self, run: Run) -> None:
         self._target(run)  # refuse unregistered targets before spending anything
-        await self.repo.transition(run.id, RunState.PLANNING)
+        await self.repo.transition(run.id, RunState.INDEXING)
+
+    def _chunks(self, run: Run) -> list[Chunk]:
+        stories = StorySet.load(Path(run.config["stories"]))
+        operations = openapi_operations(load_openapi(Path(run.config["openapi"])))
+        return build_chunks(stories, operations)
+
+    async def _index(self, run: Run) -> None:
+        """Embed stories and operations once per corpus (cached by content hash)."""
+        if run.config.get("spec_context", "rag") != "rag":
+            await self.repo.transition(run.id, RunState.PLANNING, indexed=False)
+            return
+        if self.embedder is None or self.vector_store is None:
+            config = {**run.config, "spec_context": "full"}
+            await self.repo.update_run(run.id, config=config)
+            await self.repo.transition(
+                run.id, RunState.PLANNING, indexed=False, reason="no embedding model configured"
+            )
+            return
+        chunks = self._chunks(run)
+        key = corpus_key(chunks, self.embedder.model)
+        cached = await self.vector_store.exists(key)
+        if not cached:
+            before = getattr(self.embedder, "tokens_used", 0)
+            vectors = await self.embedder.embed([c.text for c in chunks])
+            await self.vector_store.upsert(key, chunks, vectors)
+            used = getattr(self.embedder, "tokens_used", 0) - before
+            if used:
+                try:
+                    usd = self.prices.cost(self.embedder.model, Usage(prompt_tokens=used))
+                except KeyError:
+                    usd = 0.0
+                await self.repo.add_cost(run.id, "embeddings", usd)
+        # specs-mcp reads a file export, so it never needs database credentials.
+        export = self.runs_dir / "index" / f"{key}.json"
+        if not export.exists():
+            await JsonFileStore(export.parent).upsert(
+                key, *map(list, zip(*await self.vector_store.export(key), strict=True))
+            )
+        config = {**run.config, "index": key, "index_file": str(export)}
+        await self.repo.update_run(run.id, config=config)
+        await self.repo.transition(
+            run.id, RunState.PLANNING, indexed=True, cached=cached, chunks=len(chunks)
+        )
+
+    async def _relevant_operations(self, run: Run, query: str, limit: int = 8) -> str:
+        """RAG: the API operations most relevant to a story, instead of the whole spec."""
+        searcher = HybridSearch(
+            self._chunks(run),
+            store=self.vector_store,
+            embedder=self.embedder,
+            index=run.config.get("index"),
+        )
+        hits = await searcher.search(query, limit, kind="operation")
+        return "\n\n".join(c.text for _, c in hits)
 
     async def _plan(self, run: Run) -> None:
+        source = run.config.get("reuse_suite_from")
+        if source and run.plan is None:
+            # Benchmark variants replay a suite generated (and repaired) on the clean app.
+            await self.repo.copy_suite(source, run.id)
+            run = await self.repo.get_run(run.id)
         if run.plan is None:
             budget = self._budget(run)
             budget.check()
@@ -284,7 +395,7 @@ class Engine:
                 client,
                 budget,
                 inputs.stories,
-                inputs.openapi_text,
+                "" if run.config.get("spec_context") == "none" else inputs.openapi_text,
                 repair_coverage=run.config.get("coverage_repair", True),
             )
             await self.repo.update_run(run.id, plan=result.output.model_dump())
@@ -296,7 +407,7 @@ class Engine:
     async def _explore(self, run: Run) -> None:
         assert run.plan is not None
         ui_cases = [c for c in TestPlan.model_validate(run.plan).cases if c.type == "ui"]
-        if not ui_cases or run.sitemap is not None:
+        if not ui_cases or run.sitemap is not None or not run.config.get("explore", True):
             await self.repo.transition(run.id, RunState.AUTHORING, explored=bool(run.sitemap))
             return
         budget = self._budget(run)
@@ -320,6 +431,7 @@ class Engine:
             await self.repo.record(run.id, "exploration_failed", error=str(exc))
             await self.repo.transition(run.id, RunState.AUTHORING, explored=False)
             return
+        await self._note_injections(run, "explorer", result.injections)
         await self.repo.update_run(run.id, sitemap=result.output.model_dump())
         await self.repo.transition(
             run.id, RunState.AUTHORING, explored=True, pages=len(result.output.pages)
@@ -363,13 +475,26 @@ class Engine:
         story_id, _, kind = key.partition(":")
         folder = story_id.lower().replace("-", "") + ("_ui" if kind == "ui" else "")
         sitemap_text: str | None = None
-        if kind == "ui":
+        if kind == "ui" and not run.config.get("explore", True):
+            sitemap_text = (
+                "(no site map: write the UI tests from the user story and test data only)"
+            )
+        elif kind == "ui":
             if run.sitemap is None:
                 await self.repo.save_story(
                     run.id, key, files={}, case_ids={}, error="no site map (exploration failed)"
                 )
                 return
             sitemap_text = SiteMap.model_validate(run.sitemap).as_text()
+        context = run.config.get("spec_context", "full")
+        if context == "rag":
+            query = inputs.stories.story_text(story_id) + "\n" + "\n".join(c.title for c in cases)
+            openapi_text = await self._relevant_operations(run, query)
+        elif context == "none":
+            openapi_text = "(not provided)"
+        else:
+            openapi_text = inputs.openapi_text
+        spec_allow = None if context != "none" else set[str]()
         workspace = self.run_dir(run) / "workspace" / folder
         shutil.rmtree(workspace, ignore_errors=True)  # a half-written story starts over
         workspace.mkdir(parents=True)
@@ -383,14 +508,14 @@ class Engine:
         try:
             async with (
                 mcp_tools(runner, allow={"write_test", "check_tests"}) as runner_tools,
-                mcp_tools(self.servers.specs(run=run)) as spec_tools,
+                mcp_tools(self.servers.specs(run=run), allow=spec_allow) as spec_tools,
             ):
                 result = await author_tests(
                     client=client,
                     budget=budget,
                     cases=cases,
                     story_text=inputs.stories.story_text(story_id),
-                    openapi_text=inputs.openapi_text,
+                    openapi_text=openapi_text,
                     test_data=test_data,
                     tools=[*runner_tools, *spec_tools],
                     sitemap_text=sitemap_text,
@@ -398,6 +523,7 @@ class Engine:
         except AgentError as exc:
             await self.repo.save_story(run.id, key, files={}, case_ids={}, error=str(exc))
             return
+        await self._note_injections(run, f"author {key}", result.injections)
         files = {
             f"{folder}/{p.relative_to(workspace).as_posix()}": p.read_text(encoding="utf-8")
             for p in sorted(workspace.rglob("test_*.py"))
@@ -428,8 +554,14 @@ class Engine:
             artifacts=self.run_dir(run) / "artifacts" / label,
             target=self._target(run),
         )
-        raw = await call_tool(runner, "run_tests", {"select": select} if select else {})
-        return SandboxResult.model_validate_json(raw)
+        with tracer().start_as_current_span("sandbox.run") as span:
+            span.set_attribute("proofline.batch", label)
+            span.set_attribute("proofline.selected", len(select or []))
+            raw = await call_tool(runner, "run_tests", {"select": select} if select else {})
+            result = SandboxResult.model_validate_json(raw)
+            span.set_attribute("proofline.tests", result.summary.total)
+            span.set_attribute("proofline.failed", result.summary.failed + result.summary.errors)
+        return result
 
     async def _execute(self, run: Run) -> None:
         suite = await self._materialize_suite(run)
@@ -557,9 +689,10 @@ class Engine:
             context = await self._context(run, failure, case, message, details)
             try:
                 async with mcp_tools(self.servers.specs(run=run), allow=TRIAGE_TOOLS) as tools:
-                    verdict = (
-                        await analyse(client=client, budget=budget, context=context, tools=tools)
-                    ).output
+                    analysed = await analyse(
+                        client=client, budget=budget, context=context, tools=tools
+                    )
+                    verdict = analysed.output
             except AgentError as exc:
                 await self.repo.update_failure(
                     failure.id,
@@ -568,6 +701,7 @@ class Engine:
                     decided_by="analyst",
                 )
                 return
+            await self._note_injections(run, "triage", analysed.injections)
             fields = {
                 "verdict": verdict.kind,
                 "confidence": verdict.confidence,
@@ -715,7 +849,7 @@ class Engine:
         )
         data.failures = await self.repo.failures(run.id)
         data.bug_reports = await self.repo.bug_reports(run.id)
-        needs_approval = (
+        needs_approval = not run.config.get("benchmark") and (
             bool(data.bug_reports)
             or any(f.status == "needs_human" for f in data.failures)
             or (run.config.get("publish_tests", True) and bool(files))

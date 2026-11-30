@@ -117,7 +117,7 @@ async def test_batch_timeout_kills_the_container(tmp_path: Path) -> None:
         timeout_s=8,
     )
     assert result.timed_out
-    names = subprocess.run(  # noqa: ASYNC221 (container is already gone; nothing to await)
+    names = subprocess.run(
         ["docker", "ps", "-q", "--filter", f"name=proofline-run-{result.run_id}"],
         capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
@@ -233,3 +233,163 @@ async def test_playwright_mcp_container_reaches_only_the_target() -> None:
         assert 'button "Log in"' in text
         outside = await client.call_tool("browser_navigate", {"url": "https://example.com"})
         assert outside.is_error
+
+
+async def test_pgvector_store_against_real_postgres(repo_root: Path) -> None:
+    import asyncio
+
+    from proofline.rag.chunks import build_chunks
+    from proofline.rag.embeddings import HashingEmbedder
+    from proofline.rag.store import PgVectorStore
+    from proofline.specs import StorySet, load_openapi, openapi_operations
+    from proofline.storage.repo import make_engine
+
+    name = "proofline-test-pgvector"
+    subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+    subprocess.run(
+        [
+            "docker",
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            name,
+            "-e",
+            "POSTGRES_PASSWORD=test",
+            "-p",
+            "127.0.0.1::5432",
+            "pgvector/pgvector:pg17",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    try:
+        port = (
+            subprocess.run(
+                ["docker", "port", name, "5432"], capture_output=True, text=True, check=True
+            )
+            .stdout.strip()
+            .rsplit(":", 1)[1]
+        )
+        engine = make_engine(f"postgresql+asyncpg://postgres:test@127.0.0.1:{port}/postgres")
+        for _ in range(60):
+            try:
+                async with engine.connect():
+                    break
+            except Exception:
+                await asyncio.sleep(0.5)
+        stories = StorySet.load(repo_root / "benchmark/shoplite/stories.yaml")
+        chunks = build_chunks(
+            stories, openapi_operations(load_openapi(repo_root / "benchmark/shoplite/openapi.json"))
+        )
+        embedder, store = HashingEmbedder(), PgVectorStore(engine)
+        assert not await store.exists("specs-test")
+        await store.upsert("specs-test", chunks, await embedder.embed([c.text for c in chunks]))
+        assert await store.exists("specs-test")
+        [query] = await embedder.embed(["cancel order restock"])
+        hits = await store.search("specs-test", query, 3, kind="story")
+        assert len(hits) == 3
+        assert all(c.kind == "story" for _, c in hits)
+        assert len(await store.export("specs-test")) == len(chunks)
+        await engine.dispose()
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+
+
+async def test_remote_runner_entry_point_round_trip(repo_root: Path, tmp_path: Path) -> None:
+    """The runner image's Azure entry point, against a real API served from this test."""
+    import asyncio
+    import base64
+    import socket
+    import threading
+
+    import httpx
+    import uvicorn
+    from pydantic import SecretStr
+
+    from fakes import FakeSandbox, ScriptedLLM, make_engine_for
+    from proofline.api.app import create_app
+    from proofline.config import Settings
+    from proofline.guardrails.targets import TargetRegistry
+    from proofline.runner.aca import pack
+    from proofline.storage.repo import Repository, make_engine
+    from proofline.wiring import App
+
+    repo = Repository(make_engine(f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"))
+    await repo.create_schema()
+    registry = TargetRegistry.load(repo_root / "targets.yaml")
+    settings = Settings(_env_file=None, remote_sandbox_token=SecretStr("sbx"))
+    state = App(
+        settings,
+        repo,
+        registry,
+        make_engine_for(repo, registry, tmp_path, ScriptedLLM([]), FakeSandbox()),
+    )
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(state), host="0.0.0.0", port=port, log_level="error")  # noqa: S104 (the runner container must reach it)
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            for _ in range(50):
+                try:
+                    await client.get("/api/health")
+                    break
+                except httpx.ConnectError:
+                    await asyncio.sleep(0.1)
+            suite = tmp_path / "suite" / "us01"
+            suite.mkdir(parents=True)
+            (suite / "test_a.py").write_text(
+                "def test_tc001_ok():\n    assert 1 + 1 == 2\n\ndef test_tc002_bad():\n    assert 1 == 2\n"
+            )
+            job = (
+                await client.post(
+                    "/api/sandbox/jobs",
+                    headers={"Authorization": "Bearer sbx"},
+                    json={
+                        "label": "it",
+                        "suite_b64": base64.b64encode(pack(tmp_path / "suite")).decode(),
+                    },
+                )
+            ).json()
+            base = f"http://host.docker.internal:{port}/api/sandbox/jobs/{job['job_id']}"
+            done = await asyncio.create_subprocess_exec(
+                "docker",
+                "run",
+                "--rm",
+                "--add-host=host.docker.internal:host-gateway",
+                "-e",
+                f"PROOFLINE_SUITE_URL={base}/suite",
+                "-e",
+                f"PROOFLINE_RESULT_URL={base}/result",
+                "-e",
+                f"PROOFLINE_RUNNER_TOKEN={job['runner_token']}",
+                "-e",
+                "PROOFLINE_ALLOWED_HOSTS=nothing:1",
+                "-e",
+                'PROOFLINE_PYTEST_ARGS=["/tmp/suite"]',
+                "--entrypoint",
+                "python",
+                "proofline-runner:dev",
+                "/opt/proofline/remote_runner.py",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            output, _ = await done.communicate()
+            assert done.returncode == 0, output.decode()
+            status = (
+                await client.get(
+                    f"/api/sandbox/jobs/{job['job_id']}", headers={"Authorization": "Bearer sbx"}
+                )
+            ).json()
+        assert status["status"] == "done"
+        assert 'name="test_tc001_ok"' in status["result"]["junit_xml"]
+        assert status["result"]["exit_code"] == 1  # one test fails on purpose
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        await repo.engine.dispose()

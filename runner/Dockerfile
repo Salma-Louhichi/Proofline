@@ -19,6 +19,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
 
 # The sandbox plugin is standalone; only this file is copied, not Proofline itself.
 COPY src/proofline/runner/sandbox_plugin.py /opt/proofline/proofline_sandbox.py
+# Entry point when the image runs as an Azure Container Apps Job (remote sandbox).
+COPY runner/remote_runner.py /opt/proofline/remote_runner.py
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin runner \
     && mkdir -p /work/tests /artifacts && chown runner:runner /artifacts

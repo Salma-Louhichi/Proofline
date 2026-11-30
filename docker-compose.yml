@@ -9,6 +9,7 @@ x-proofline: &proofline
   environment: &proofline-env
     PROOFLINE_DATABASE_URL: postgresql+asyncpg://proofline:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/proofline
     PROOFLINE_TARGETS_FILE: /app/targets.yaml
+    PROOFLINE_OTEL_ENDPOINT: http://jaeger:4318
   depends_on:
     postgres:
       condition: service_healthy
@@ -30,7 +31,8 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   postgres:
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    # PostgreSQL 17 with pgvector (RAG index), pinned by digest.
+    image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     environment:
       POSTGRES_USER: proofline
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}  # no port is published
@@ -92,6 +94,13 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy  # the API applies migrations first
+
+  # Traces: http://localhost:16686 (Jaeger UI). Proofline exports OTLP/HTTP to :4318.
+  jaeger:
+    image: jaegertracing/jaeger:2.11.0@sha256:b585df1b6299bbbd16bf7c679da30389349736e4b6bc8f4f500142a75bf26ca8
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4318:4318"
 
   # Built here, but started by Proofline per test batch.
   runner:

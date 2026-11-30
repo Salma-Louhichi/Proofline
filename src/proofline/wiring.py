@@ -11,9 +11,13 @@ from proofline.guardrails.targets import TargetRegistry
 from proofline.llm.client import LLMClient, OpenAICompatibleClient
 from proofline.orchestrator.engine import Engine, StdioToolServers
 from proofline.orchestrator.worker import Worker
+from proofline.rag.azure_search import AzureSearchStore
+from proofline.rag.embeddings import OpenAIEmbedder
+from proofline.rag.store import JsonFileStore, PgVectorStore, VectorStore
 from proofline.runner.sandbox import reap_containers
 from proofline.storage.migrate import upgrade_async
 from proofline.storage.repo import Repository, make_engine
+from proofline.telemetry import setup as setup_tracing
 
 if TYPE_CHECKING:
     from proofline.llm.budget import Budget
@@ -55,6 +59,11 @@ class App:
 
 async def build_app(settings: Settings | None = None, *, migrate: bool = True) -> App:
     settings = settings or Settings()
+    setup_tracing(
+        service="proofline",
+        endpoint=settings.otel_endpoint,
+        azure_connection_string=settings.applicationinsights_connection_string,
+    )
     if settings.database_url.startswith("sqlite"):
         db_path = settings.database_url.split("///", 1)[-1]
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -62,6 +71,32 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
         await upgrade_async(settings.database_url)
     repo = Repository(make_engine(settings.database_url))
     registry = TargetRegistry.load(settings.targets_file)
+    embedder: OpenAIEmbedder | None = None
+    store: VectorStore | None = None
+    embedding_env: dict[str, str] | None = None
+    if (
+        settings.embedding_model
+        and settings.llm_api_key.get_secret_value() != "not-needed-for-ollama"
+    ):
+        embedder = OpenAIEmbedder(
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key.get_secret_value(),
+            model=settings.embedding_model,
+        )
+
+        if settings.search_endpoint and settings.search_api_key:
+            store = AzureSearchStore(
+                settings.search_endpoint, settings.search_api_key.get_secret_value()
+            )
+        elif settings.database_url.startswith("postgresql"):
+            store = PgVectorStore(repo.engine)
+        else:
+            store = JsonFileStore(settings.runs_dir.resolve() / "index")
+        embedding_env = {
+            "PROOFLINE_EMBEDDING_BASE_URL": settings.llm_base_url,
+            "PROOFLINE_EMBEDDING_API_KEY": settings.llm_api_key.get_secret_value(),
+            "PROOFLINE_EMBEDDING_MODEL": settings.embedding_model,
+        }
     engine = Engine(
         repo=repo,
         registry=registry,
@@ -73,6 +108,9 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
             playwright_mcp_image=settings.playwright_mcp_image,
             docker_binary=settings.docker_binary,
             approval_public_key=settings.approval_public_key,
+            embedding=embedding_env,
         ),
+        embedder=embedder,
+        vector_store=store,
     )
     return App(settings, repo, registry, engine)

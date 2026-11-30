@@ -28,6 +28,7 @@ from proofline.storage.models import (
     Failure,
     Run,
     RunEvent,
+    SandboxJob,
     StoryWork,
     TestFile,
     utcnow,
@@ -325,3 +326,53 @@ class Repository:
                 select(Approval).where(Approval.run_id == run_id).order_by(Approval.id)
             )
             return list(rows)
+
+    async def copy_suite(self, source_id: str, target_id: str) -> None:
+        """Plan, site map, test files and story status from one run to another."""
+        source = await self.get_run(source_id)
+        async with self.session() as s:
+            target = await s.get(Run, target_id, with_for_update=True)
+            if target is None:
+                raise RunNotFoundError(target_id)
+            target.plan, target.sitemap = source.plan, source.sitemap
+            files = await s.scalars(select(TestFile).where(TestFile.run_id == source_id))
+            for f in files:
+                s.add(
+                    TestFile(run_id=target_id, path=f.path, story_id=f.story_id, content=f.content)
+                )
+            work = await s.scalars(select(StoryWork).where(StoryWork.run_id == source_id))
+            for w in work:
+                s.add(
+                    StoryWork(
+                        run_id=target_id,
+                        story_id=w.story_id,
+                        status=w.status,
+                        error=w.error,
+                        case_ids=w.case_ids,
+                    )
+                )
+            s.add(RunEvent(run_id=target_id, kind="suite_copied", detail={"from": source_id}))
+
+    # -- remote sandbox jobs ------------------------------------------------------
+
+    async def add_sandbox_job(
+        self, job_id: str, token_sha256: str, label: str, suite: bytes
+    ) -> None:
+        async with self.session() as s:
+            s.add(SandboxJob(id=job_id, token_sha256=token_sha256, label=label, suite=suite))
+
+    async def get_sandbox_job(self, job_id: str) -> SandboxJob:
+        async with self.session() as s:
+            job = await s.get(SandboxJob, job_id)
+        if job is None:
+            raise KeyError(job_id)
+        return job
+
+    async def finish_sandbox_job(self, job_id: str, result: dict[str, Any]) -> bool:
+        """Store the result once; a second post for the same job is refused."""
+        async with self.session() as s:
+            job = await s.get(SandboxJob, job_id, with_for_update=True)
+            if job is None or job.status != "pending":
+                return False
+            job.status, job.result = "done", result
+            return True

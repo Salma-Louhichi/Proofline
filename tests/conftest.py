@@ -4,6 +4,7 @@ import stat
 import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -59,3 +60,18 @@ def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     state.mkdir()
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(state))
     return str(binary)
+
+
+@pytest.fixture(scope="session")
+def spans() -> Any:
+    """One in-memory OpenTelemetry exporter for the whole session (providers are global)."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    return exporter

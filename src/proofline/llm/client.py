@@ -16,6 +16,7 @@ from proofline.llm.budget import Budget
 from proofline.llm.pricing import PriceTable
 from proofline.llm.redaction import Redactor
 from proofline.llm.types import Completion, Message, ToolCall, ToolSpec, Usage
+from proofline.telemetry import tracer
 
 
 class LLMClient(Protocol):
@@ -87,18 +88,27 @@ class OpenAICompatibleClient:
                 "type": "json_schema",
                 "json_schema": {"name": "output", "schema": json_schema, "strict": False},
             }
-        response = await self._sdk.chat.completions.create(**kwargs)
-        choice = response.choices[0]
-        raw = response.usage
-        usage = Usage()
-        if raw is not None:
-            details = raw.prompt_tokens_details
-            usage = Usage(
-                prompt_tokens=raw.prompt_tokens,
-                completion_tokens=raw.completion_tokens,
-                cached_prompt_tokens=(details.cached_tokens or 0) if details else 0,
-            )
-        cost = self.prices.cost(self.model, usage)
+        with tracer().start_as_current_span(f"chat {self.model}") as span:
+            span.set_attribute("gen_ai.operation.name", "chat")
+            span.set_attribute("gen_ai.request.model", self.model)
+            span.set_attribute("proofline.agent", agent)
+            response = await self._sdk.chat.completions.create(**kwargs)
+            span.set_attribute("gen_ai.response.model", response.model or self.model)
+            choice = response.choices[0]
+            raw = response.usage
+            usage = Usage()
+            if raw is not None:
+                details = raw.prompt_tokens_details
+                usage = Usage(
+                    prompt_tokens=raw.prompt_tokens,
+                    completion_tokens=raw.completion_tokens,
+                    cached_prompt_tokens=(details.cached_tokens or 0) if details else 0,
+                )
+            cost = self.prices.cost(self.model, usage)
+            span.set_attribute("gen_ai.usage.input_tokens", usage.prompt_tokens)
+            span.set_attribute("gen_ai.usage.output_tokens", usage.completion_tokens)
+            span.set_attribute("proofline.cached_input_tokens", usage.cached_prompt_tokens)
+            span.set_attribute("proofline.cost_usd", cost)
         tool_calls = [
             ToolCall(id=c.id, name=c.function.name, arguments=c.function.arguments)
             for c in (choice.message.tool_calls or [])
