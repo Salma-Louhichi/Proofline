@@ -17,9 +17,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 import yaml
+from mcp import StdioServerParameters
 
 from proofline.agents.author import AuthoredTests, author_tests
 from proofline.agents.base import AgentError
+from proofline.agents.explorer import TOOL_NAMES as EXPLORER_TOOLS
+from proofline.agents.explorer import SiteMap, explore
 from proofline.agents.planner import TestCase, TestPlan, plan_tests
 from proofline.llm.budget import Budget, BudgetExceededError, BudgetLimits
 from proofline.llm.client import LLMClient
@@ -44,12 +47,44 @@ class ToolServers(Protocol):
 
     def specs(self, *, run: Run) -> ServerSource: ...
 
+    def browser(self, *, run: Run, target: Target) -> ServerSource: ...
+
+
+def browser_command(
+    *, image: str, network: str, target: Target, docker: str = "docker"
+) -> list[str]:
+    """Playwright MCP in a throwaway container on the internal sandbox network.
+
+    The browser can reach the app under test and nothing else (no route out);
+    ``--allowed-origins`` adds a second, in-browser check. Pure, so it is unit-tested.
+    """
+    return [
+        docker, "run", "-i", "--rm", "--label", "proofline.run=true",
+        "--network", network, "--read-only",
+        "--tmpfs", "/tmp:rw,size=256m,uid=1000,gid=1000",  # noqa: S108
+        "--tmpfs", "/home/node:rw,size=64m,uid=1000,gid=1000",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--memory", "1g", "--pids-limit", "512", "--shm-size", "256m",
+        image, "--isolated", "--image-responses", "omit",
+        "--allowed-origins", target.url, "--timeout-navigation", "15000",
+    ]  # fmt: skip
+
 
 @dataclass
 class StdioToolServers:
     """Production wiring: each server is a subprocess with a fixed scope."""
 
     targets_file: Path
+    sandbox_network: str = "proofline-sandbox"
+    playwright_mcp_image: str = "mcr.microsoft.com/playwright/mcp"
+    docker_binary: str = "docker"
+
+    def browser(self, *, run: Run, target: Target) -> ServerSource:
+        command = browser_command(
+            image=self.playwright_mcp_image, network=self.sandbox_network, target=target,
+            docker=self.docker_binary,
+        )  # fmt: skip
+        return StdioServerParameters(command=command[0], args=command[1:])
 
     def runner(
         self, *, run: Run, mode: str, workspace: Path, artifacts: Path, target: Target
@@ -138,6 +173,7 @@ class Engine:
         steps = {
             RunState.QUEUED: self._start,
             RunState.PLANNING: self._plan,
+            RunState.EXPLORING: self._explore,
             RunState.AUTHORING: self._author,
             RunState.EXECUTING: self._execute,
             RunState.REPORTING: self._report,
@@ -186,18 +222,52 @@ class Engine:
             budget.check()
             inputs = self._inputs(run)
             client = self.llm_factory(budget, run.config)
-            result = await plan_tests(client, budget, inputs.stories, inputs.openapi_text)
+            result = await plan_tests(
+                client, budget, inputs.stories, inputs.openapi_text,
+                repair_coverage=run.config.get("coverage_repair", True),
+            )  # fmt: skip
             await self.repo.update_run(run.id, plan=result.output.model_dump())
             run.plan = result.output.model_dump()
         plan = TestPlan.model_validate(run.plan)
-        await self.repo.transition(run.id, RunState.AUTHORING, cases=len(plan.cases))
+        await self.repo.transition(run.id, RunState.EXPLORING, cases=len(plan.cases))
+
+    async def _explore(self, run: Run) -> None:
+        assert run.plan is not None
+        ui_cases = [c for c in TestPlan.model_validate(run.plan).cases if c.type == "ui"]
+        if not ui_cases or run.sitemap is not None:
+            await self.repo.transition(run.id, RunState.AUTHORING, explored=bool(run.sitemap))
+            return
+        budget = self._budget(run)
+        budget.check()
+        inputs = self._inputs(run)
+        target = self._target(run)
+        try:
+            async with mcp_tools(
+                self.servers.browser(run=run, target=target), allow=EXPLORER_TOOLS
+            ) as tools:
+                result = await explore(
+                    client=self.llm_factory(budget, run.config), budget=budget,
+                    base_url=target.url, test_data=yaml.safe_dump(inputs.stories.test_data),
+                    cases=ui_cases, tools=tools,
+                )  # fmt: skip
+        except AgentError as exc:
+            # UI stories are then marked failed during authoring; API work goes on.
+            await self.repo.record(run.id, "exploration_failed", error=str(exc))
+            await self.repo.transition(run.id, RunState.AUTHORING, explored=False)
+            return
+        await self.repo.update_run(run.id, sitemap=result.output.model_dump())
+        await self.repo.transition(
+            run.id, RunState.AUTHORING, explored=True, pages=len(result.output.pages)
+        )
 
     async def _author(self, run: Run) -> None:
         assert run.plan is not None
         plan = TestPlan.model_validate(run.plan)
         inputs = self._inputs(run)
         done = await self.repo.story_status(run.id)
-        pending = {s: c for s, c in plan.by_story("api").items() if s not in done}
+        work = {s: c for s, c in plan.by_story("api").items()}
+        work |= {f"{s}:ui": c for s, c in plan.by_story("ui").items()}
+        pending = {key: cases for key, cases in work.items() if key not in done}
         if pending:
             budget = self._budget(run)
             budget.check()
@@ -205,29 +275,35 @@ class Engine:
             semaphore = asyncio.Semaphore(run.config.get("parallel_authors", 3))
             test_data = yaml.safe_dump(inputs.stories.test_data)
 
-            async def one(story_id: str, cases: list[TestCase]) -> None:
+            async def one(key: str, cases: list[TestCase]) -> None:
                 async with semaphore:
-                    await self._author_story(
-                        run, story_id, cases, inputs, test_data, client, budget
-                    )
+                    await self._author_story(run, key, cases, inputs, test_data, client, budget)
 
             async with asyncio.TaskGroup() as group:
-                for story_id, cases in pending.items():
-                    group.create_task(one(story_id, cases))
+                for key, cases in pending.items():
+                    group.create_task(one(key, cases))
         files = await self.repo.test_files(run.id)
         await self.repo.transition(run.id, RunState.EXECUTING, files=len(files))
 
     async def _author_story(
         self,
         run: Run,
-        story_id: str,
+        key: str,
         cases: list[TestCase],
         inputs: _Inputs,
         test_data: str,
         client: LLMClient,
         budget: Budget,
     ) -> None:
-        folder = story_id.lower().replace("-", "")
+        story_id, _, kind = key.partition(":")
+        folder = story_id.lower().replace("-", "") + ("_ui" if kind == "ui" else "")
+        sitemap_text: str | None = None
+        if kind == "ui":
+            if run.sitemap is None:
+                await self.repo.save_story(run.id, key, files={}, case_ids={},
+                                           error="no site map (exploration failed)")  # fmt: skip
+                return
+            sitemap_text = SiteMap.model_validate(run.sitemap).as_text()
         workspace = self.run_dir(run) / "workspace" / folder
         shutil.rmtree(workspace, ignore_errors=True)  # a half-written story starts over
         workspace.mkdir(parents=True)
@@ -244,17 +320,17 @@ class Engine:
                     client=client, budget=budget, cases=cases,
                     story_text=inputs.stories.story_text(story_id),
                     openapi_text=inputs.openapi_text, test_data=test_data,
-                    tools=[*runner_tools, *spec_tools],
+                    tools=[*runner_tools, *spec_tools], sitemap_text=sitemap_text,
                 )  # fmt: skip
         except AgentError as exc:
-            await self.repo.save_story(run.id, story_id, files={}, case_ids={}, error=str(exc))
+            await self.repo.save_story(run.id, key, files={}, case_ids={}, error=str(exc))
             return
         files = {
             f"{folder}/{p.relative_to(workspace).as_posix()}": p.read_text(encoding="utf-8")
             for p in sorted(workspace.rglob("test_*.py"))
         }
         await self.repo.save_story(
-            run.id, story_id, files=files, case_ids=_case_map(result.output, folder)
+            run.id, key, files=files, case_ids=_case_map(result.output, folder)
         )
 
     async def _execute(self, run: Run) -> None:

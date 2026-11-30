@@ -137,3 +137,73 @@ def test_stdio_servers_never_inherit_llm_credentials(
     assert env["PROOFLINE_MCP_MODE"] == "author"
     assert params.cwd == str(tmp_path)
     assert json.dumps(params.args) == '["-m", "proofline.mcp_servers.runner"]'
+
+
+class SlowSandbox(FakeSandbox):
+    """Records how many sandboxes run at the same time."""
+
+    def __init__(self) -> None:
+        super().__init__(failing={"test_b"})
+        self.active = 0
+        self.peak = 0
+
+    async def __call__(self, request):  # type: ignore[no-untyped-def]
+        import asyncio
+
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        await asyncio.sleep(0.05)
+        try:
+            return await super().__call__(request)
+        finally:
+            self.active -= 1
+
+
+def suite(root: Path, folders: int) -> None:
+    for i in range(folders):
+        folder = root / f"us0{i}"
+        folder.mkdir(parents=True)
+        (folder / f"test_us0{i}.py").write_text(
+            "def test_a(api):\n    pass\ndef test_b(api):\n    pass\n"
+        )
+
+
+@pytest.mark.parametrize(("parallel", "peak"), [(1, 1), (2, 2), (8, 4)])
+async def test_parallel_batches_respect_the_targets_limit(
+    tmp_path: Path, parallel: int, peak: int
+) -> None:
+    sandbox = SlowSandbox()
+    suite(tmp_path / "ws", folders=4)
+    target = TARGET.model_copy(update={"parallel_batches": parallel})
+    server = runner.build_server(
+        mode="executor", workspace=tmp_path / "ws", artifacts=tmp_path / "art", target=target,
+        run_id="r1", settings=Settings(), sandbox=sandbox,
+    )  # fmt: skip
+    result = SandboxResult.model_validate_json(await call_tool(server, "run_tests", {}))
+    assert sandbox.peak == peak
+    assert result.summary.total == 8
+    assert result.summary.failed == 4
+    if parallel > 1:
+        assert len(sandbox.requests) == 4
+        assert "us02.test_us02::test_a" in {c.node_id for c in result.cases}
+    else:
+        assert len(sandbox.requests) == 1
+
+
+def test_merge_batches_keeps_ids_and_worst_outcome(tmp_path: Path) -> None:
+    from proofline.runner.models import CaseResult, Outcome, RunSummary
+
+    def batch(code: int | None, timed_out: bool = False) -> SandboxResult:
+        cases = [CaseResult(node_id="test_x::test_a", name="test_a", classname="test_x",
+                            outcome=Outcome.PASSED)]  # fmt: skip
+        return SandboxResult(run_id="r", exit_code=code, timed_out=timed_out, cases=cases,
+                             summary=RunSummary.of(cases, 1), artifacts_dir=tmp_path,
+                             network_violations=1)  # fmt: skip
+
+    merged = runner.merge_batches([("us01", batch(0)), ("us02", batch(1))], tmp_path, 2.0)
+    assert [c.node_id for c in merged.cases] == ["us01.test_x::test_a", "us02.test_x::test_a"]
+    assert merged.exit_code == 1
+    assert merged.network_violations == 2
+    timed = runner.merge_batches([("a", batch(0)), ("b", batch(None, True))], tmp_path, 1.0)
+    assert timed.timed_out
+    assert timed.exit_code is None

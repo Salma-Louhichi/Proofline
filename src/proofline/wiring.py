@@ -67,6 +67,11 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
         registry=registry,
         runs_dir=settings.runs_dir,
         llm_factory=llm_factory(settings),
-        servers=StdioToolServers(settings.targets_file),
+        servers=StdioToolServers(
+            settings.targets_file,
+            sandbox_network=settings.sandbox_network,
+            playwright_mcp_image=settings.playwright_mcp_image,
+            docker_binary=settings.docker_binary,
+        ),
     )
     return App(settings, repo, registry, engine)

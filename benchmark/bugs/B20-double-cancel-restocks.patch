@@ -1,0 +1,13 @@
+diff --git a/benchmark/shoplite/shoplite/domain.py b/benchmark/shoplite/shoplite/domain.py
+index e7f2650..90da22d 100644
+--- a/benchmark/shoplite/shoplite/domain.py
++++ b/benchmark/shoplite/shoplite/domain.py
+@@ -377,8 +377,6 @@ class Shop:
+     def cancel_order(self, user: User, order_id: int) -> Order:
+         with self._lock:
+             order = self.get_order(user, order_id)
+-            if order.status != "pending":
+-                raise ConflictError("only pending orders can be cancelled")
+             for line in order.lines:
+                 self.products[line.product_id].stock += line.quantity
+             order.status = "cancelled"

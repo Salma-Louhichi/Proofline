@@ -1,3 +1,4 @@
 pytest
 httpx
 pytest-timeout
+pytest-playwright

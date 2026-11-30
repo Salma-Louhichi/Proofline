@@ -1613,7 +1613,7 @@ wheels = [
 
 [[package]]
 name = "proofline-qa"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 default-groups = ["dev", "shoplite"]
 dependencies = [

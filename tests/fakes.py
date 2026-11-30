@@ -69,6 +69,9 @@ class InProcessServers:
             run_id=run.id, settings=self.settings, sandbox=self.sandbox,
         )  # fmt: skip
 
+    def browser(self, *, run: Run, target: Target) -> MCPServer:
+        return fake_browser()
+
     def specs(self, *, run: Run) -> MCPServer:
         stories = StorySet.load(Path(run.config["stories"]))
         operations = openapi_operations(load_openapi(Path(run.config["openapi"])))
@@ -87,24 +90,81 @@ PLAN = {
 }  # fmt: skip
 
 
+SNAPSHOT = """### Page
+- Page URL: http://shoplite:8000/cart
+### Snapshot
+```yaml
+- main:
+  - heading "Your cart" [level=1]
+  - button "Place order" [disabled]
+```"""
+
+SITEMAP = {
+    "pages": [
+        {"route": "/cart", "title": "Cart", "requires_login": True, "purpose": "Review the cart",
+         "elements": [{"role": "button", "name": "Place order", "note": "disabled when empty"}]},
+    ],
+    "flows": ["Log in: /login, textbox Email, textbox Password, button Log in"],
+}  # fmt: skip
+
+
+def agent_of(messages: Sequence[Message]) -> str:
+    system = messages[0].content or ""
+    if "You are the Explorer" in system:
+        return "explorer"
+    return "ui" if "UI Test Author" in system else "api"
+
+
 def story_of(messages: Sequence[Message]) -> str:
-    prompt = messages[1].content or ""
-    return "us08" if "US-08" in prompt.split('label="user story"')[1][:100] else "us04"
+    parts = (messages[1].content or "").split('label="user story"')
+    segment = parts[1][:100] if len(parts) > 1 else ""
+    return next(
+        (s.lower().replace("-", "") for s in ("US-08", "US-04", "US-09") if s in segment), ""
+    )
 
 
 def author(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
-    """Plays the Test Author: look a story up, write a module, check it, answer."""
-    story = story_of(messages)
-    case = "001" if story == "us08" else "002"
+    """Plays every agent after planning: Explorer, API Test Author, UI Test Author."""
     done = sum(1 for m in messages if m.role == "tool")
+    if agent_of(messages) == "explorer":
+        if done == 0:
+            return FakeLLMClient.tool_call("browser_navigate", url="http://shoplite:8000/cart")
+        if done == 1:
+            return FakeLLMClient.tool_call("browser_snapshot")
+        return json.dumps(SITEMAP)
+    story = story_of(messages)
+    case = {"us08": "001", "us04": "002", "us09": "003"}[story]
+    module = f"test_{story}{'_ui' if agent_of(messages) == 'ui' else ''}.py"
     if done == 0:
         return FakeLLMClient.tool_call("get_story", story_id=story.upper().replace("US", "US-"))
     if done == 1:
         source = f"def test_tc{case}_x(api):\n    assert True\n"
-        return FakeLLMClient.tool_call("write_test", path=f"test_{story}.py", content=source)
+        return FakeLLMClient.tool_call("write_test", path=module, content=source)
     if done == 2:
         return FakeLLMClient.tool_call("check_tests")
-    return json.dumps({"files": [{"path": f"test_{story}.py", "case_ids": [f"TC-{case}"]}]})
+    return json.dumps({"files": [{"path": module, "case_ids": [f"TC-{case}"]}]})
+
+
+def fake_browser() -> MCPServer:
+    """Stands in for Playwright MCP. browser_evaluate exists to prove it is filtered out."""
+    server = MCPServer("fake-playwright", log_level="CRITICAL")
+
+    @server.tool()
+    async def browser_navigate(url: str) -> str:
+        """Navigate."""
+        return f"### Page\n- Page URL: {url}"
+
+    @server.tool()
+    async def browser_snapshot() -> str:
+        """Snapshot."""
+        return SNAPSHOT
+
+    @server.tool()
+    async def browser_evaluate(function: str) -> str:
+        """Run JavaScript (must never reach the Explorer)."""
+        return "evaluated"
+
+    return server
 
 
 class ScriptedLLM:
@@ -135,4 +195,5 @@ async def new_run(repo: Repository, registry: TargetRegistry, **options: Any) ->
     settings = Settings(llm_model="fake", _env_file=None)
     config = build_run_config(registry.get("shoplite"), settings, RunOptions(**options))
     config["parallel_authors"] = 1
+    config["coverage_repair"] = False  # the scripted plan covers 3 criteria on purpose
     return (await repo.create_run("shoplite", config)).id

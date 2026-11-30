@@ -17,7 +17,7 @@ def test_forward_path_is_complete() -> None:
         state = FORWARD[state]
         path.append(state)
     assert path[-1] is RunState.COMPLETED
-    assert len(path) == 6
+    assert len(path) == 7
 
 
 @pytest.mark.parametrize("state", [s for s in RunState if s not in TERMINAL])

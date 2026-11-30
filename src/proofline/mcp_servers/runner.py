@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Literal
@@ -22,8 +23,13 @@ from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.paths import write_in_scope
 from proofline.guardrails.targets import Target, TargetRegistry
-from proofline.runner.models import SandboxResult
-from proofline.runner.sandbox import SandboxLimits, SandboxRequest, run_in_sandbox
+from proofline.runner.models import CaseResult, RunSummary, SandboxResult
+from proofline.runner.sandbox import (
+    LOG_TAIL_CHARS,
+    SandboxLimits,
+    SandboxRequest,
+    run_in_sandbox,
+)
 
 Mode = Literal["author", "executor"]
 SandboxFn = Callable[[SandboxRequest], Awaitable[SandboxResult]]
@@ -35,6 +41,34 @@ def describe_collection(result: SandboxResult) -> str:
     if result.exit_code == 0:
         return "ok: all modules collected without errors"
     return f"collection failed (exit code {result.exit_code}):\n{result.log_tail[-6000:]}"
+
+
+def merge_batches(
+    batches: list[tuple[str, SandboxResult]], artifacts: Path, duration_s: float
+) -> SandboxResult:
+    """Combine per-folder results so test ids match a single run of the whole suite."""
+    cases: list[CaseResult] = []
+    for folder, result in batches:
+        for case in result.cases:
+            classname = f"{folder}.{case.classname}" if case.classname else folder
+            cases.append(
+                case.model_copy(
+                    update={"classname": classname, "node_id": f"{classname}::{case.name}"}
+                )
+            )
+    codes = [r.exit_code for _, r in batches]
+    exit_code = None if None in codes else max(c for c in codes if c is not None)
+    logs = "\n".join(f"== {folder} ==\n{r.log_tail[-1500:]}" for folder, r in batches)
+    return SandboxResult(
+        run_id=batches[0][1].run_id if batches else "empty",
+        exit_code=exit_code,
+        timed_out=any(r.timed_out for _, r in batches),
+        cases=cases,
+        summary=RunSummary.of(cases, duration_s),
+        artifacts_dir=artifacts,
+        log_tail=logs[-LOG_TAIL_CHARS:],
+        network_violations=sum(r.network_violations for _, r in batches),
+    )
 
 
 def build_server(
@@ -54,11 +88,11 @@ def build_server(
     )
     batches = 0
 
-    async def run(args: list[str]) -> SandboxResult:
+    async def run(args: list[str], tests_dir: Path | None = None) -> SandboxResult:
         nonlocal batches
         batches += 1
         request = SandboxRequest(
-            tests_dir=workspace,
+            tests_dir=tests_dir or workspace,
             artifacts_dir=artifacts / f"{mode}-{batches:03d}",
             target=target,
             image=settings.runner_image,
@@ -94,7 +128,19 @@ def build_server(
         @server.tool()
         async def run_tests() -> str:
             """Run every test module in the workspace; returns the result as JSON."""
-            return (await run([])).model_dump_json()
+            folders = sorted(p for p in workspace.iterdir() if p.is_dir())
+            loose = [p for p in workspace.glob("test_*.py")]
+            if target.parallel_batches <= 1 or len(folders) <= 1 or loose:
+                return (await run([])).model_dump_json()
+            limit = asyncio.Semaphore(target.parallel_batches)
+            started = time.monotonic()
+
+            async def one(folder: Path) -> tuple[str, SandboxResult]:
+                async with limit:
+                    return folder.name, await run([], tests_dir=folder)
+
+            results = await asyncio.gather(*(one(f) for f in folders))
+            return merge_batches(results, artifacts, time.monotonic() - started).model_dump_json()
 
     return server
 

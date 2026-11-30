@@ -10,6 +10,9 @@ It does two jobs:
    attributable failure and also covers local runs outside Docker.
 2. Fixtures for generated tests: ``target_url`` and ``api`` (an ``httpx.Client``).
    When ``PROOFLINE_READ_ONLY=1`` the client refuses state-changing methods.
+3. Browser tests: pytest-playwright's ``page`` gets ``TARGET_BASE_URL`` as its
+   base URL, so tests use relative paths (``page.goto("/cart")``). On read-only
+   targets browser tests are skipped, since a browser can submit forms.
 
 This module must stay standalone (stdlib + pytest, httpx imported lazily): it is
 copied into the runner image without the rest of Proofline.
@@ -217,10 +220,22 @@ _GUARD_KEY = pytest.StashKey[NetworkGuard]()
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    url = os.environ.get(BASE_URL_ENV)
+    if url and hasattr(config.option, "base_url") and not config.option.base_url:
+        config.option.base_url = url.rstrip("/")
     if ALLOWED_HOSTS_ENV in os.environ:
         guard = NetworkGuard.from_env()
         guard.install()
         config.stash[_GUARD_KEY] = guard
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if os.environ.get(READ_ONLY_ENV) != "1":
+        return
+    skip = pytest.mark.skip(reason="browser tests need a target marked test_env: true")
+    for item in items:
+        if "page" in getattr(item, "fixturenames", ()):
+            item.add_marker(skip)
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

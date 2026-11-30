@@ -94,3 +94,137 @@ bugs:
     description: A missing product raises an unhandled KeyError, so the API answers 500 instead of 404.
     oracle:
       - tests/test_catalogue.py::test_unknown_product_is_404
+
+  # -- Added in week 4: UI, more auth, data and error-handling regressions --------
+
+  - id: B09
+    slug: place-order-enabled-when-empty
+    title: Place order button enabled for an empty cart
+    story: US-09
+    criterion: AC-09.5
+    type: ui
+    files: [shoplite/templates/cart.html]
+    description: The disabled attribute is missing, so an empty cart offers "Place order" (the API still refuses it).
+    oracle:
+      - tests/test_ui.py::test_place_order_button_disabled_for_empty_cart
+
+  - id: B10
+    slug: login-error-message
+    title: Wrong login shows the wrong message
+    story: US-02
+    criterion: AC-02.4
+    type: ui
+    files: [shoplite/ui.py]
+    description: A failed login shows "Login failed." instead of "Invalid email or password."
+    oracle:
+      - tests/test_ui.py::test_wrong_password_shows_message
+
+  - id: B11
+    slug: ui-search-ignored
+    title: Catalogue search box does nothing
+    story: US-05
+    criterion: AC-05.2
+    type: ui
+    files: [shoplite/ui.py]
+    description: The page ignores the search text and always lists every product; the API search still works.
+    oracle:
+      - tests/test_ui.py::test_search_from_the_page
+
+  - id: B12
+    slug: cart-redirects-home
+    title: Anonymous cart visit goes to the catalogue, not the login page
+    story: US-06
+    criterion: AC-06.4
+    type: ui
+    files: [shoplite/ui.py]
+    description: Opening /cart while logged out redirects to / instead of /login.
+    oracle:
+      - tests/test_ui.py::test_cart_redirects_anonymous_users_to_login
+
+  - id: B13
+    slug: customer-can-update-product
+    title: Customers can change product prices
+    story: US-12
+    criterion: AC-12.2
+    type: auth
+    files: [shoplite/domain.py]
+    description: The admin check is missing on PATCH /api/products/{id} (creation is still protected).
+    oracle:
+      - tests/test_admin.py::test_customer_cannot_update_product
+
+  - id: B14
+    slug: cancel-others-order
+    title: Customers can cancel other customers' orders
+    story: US-11
+    criterion: AC-11.3
+    type: auth
+    files: [shoplite/domain.py]
+    description: Cancel looks the order up without checking its owner; reading it is still protected.
+    oracle:
+      - tests/test_orders.py::test_cannot_cancel_someone_elses_order
+
+  - id: B15
+    slug: created-at-not-utc
+    title: Order time is in UTC+1, not UTC
+    story: US-09
+    criterion: AC-09.4
+    type: data
+    files: [shoplite/domain.py]
+    description: created_at is the right instant but carries a +01:00 offset, breaking the "in UTC" contract.
+    oracle:
+      - tests/test_orders.py::test_created_at_is_utc_now
+
+  - id: B16
+    slug: pagination-overlap
+    title: Pages overlap by one product
+    story: US-03
+    criterion: AC-03.1
+    type: data
+    files: [shoplite/domain.py]
+    description: Every page after the first starts one item early, so the last product of a page repeats.
+    oracle:
+      - tests/test_catalogue.py::test_list_is_paginated_and_ordered_by_id
+
+  - id: B17
+    slug: unknown-discount-500
+    title: Unknown discount code crashes the cart
+    story: US-08
+    criterion: AC-08.4
+    type: error_handling
+    files: [shoplite/domain.py]
+    description: The code is stored without validation and the cart lookup fails, so the API answers 500 instead of 422.
+    oracle:
+      - tests/test_cart.py::test_unknown_discount_code_is_rejected
+
+  - id: B18
+    slug: remove-missing-item-500
+    title: Removing a product that is not in the cart returns 500
+    story: US-07
+    criterion: AC-07.2
+    type: error_handling
+    files: [shoplite/domain.py]
+    description: An unguarded dict delete raises KeyError instead of returning 404.
+    oracle:
+      - tests/test_cart.py::test_update_and_remove_items
+
+  - id: B19
+    slug: search-case-sensitive
+    title: Product search is case-sensitive
+    story: US-05
+    criterion: AC-05.1
+    type: api_logic
+    files: [shoplite/domain.py]
+    description: The q parameter only matches the exact letter case of product names.
+    oracle:
+      - tests/test_catalogue.py::test_search_is_case_insensitive
+
+  - id: B20
+    slug: double-cancel-restocks
+    title: Cancelling twice restocks twice
+    story: US-11
+    criterion: AC-11.2
+    type: api_logic
+    files: [shoplite/domain.py]
+    description: The pending-status check is missing, so a second cancel succeeds and adds the items to stock again.
+    oracle:
+      - tests/test_orders.py::test_cancel_restocks_and_only_once

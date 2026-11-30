@@ -178,3 +178,25 @@ def test_missing_target_url_fails_clearly(pytester: pytest.Pytester) -> None:
     result = pytester.runpytest_subprocess("-p", "proofline.runner.sandbox_plugin")
     result.assert_outcomes(errors=1)
     result.stdout.fnmatch_lines(["*TARGET_BASE_URL is not set*"])
+
+
+def test_browser_tests_are_skipped_on_read_only_targets(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        test_ui="""
+import pytest
+
+@pytest.fixture
+def page():
+    return object()
+
+def test_ui(page):
+    pass
+
+def test_api():
+    pass
+"""
+    )
+    pytester._monkeypatch.setenv(sp.READ_ONLY_ENV, "1")
+    result = pytester.runpytest_subprocess("-p", "proofline.runner.sandbox_plugin", "-rs")
+    result.assert_outcomes(passed=1, skipped=1)
+    result.stdout.fnmatch_lines(["*browser tests need a target marked test_env: true*"])

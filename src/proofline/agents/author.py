@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from proofline.llm.client import LLMClient
 
 PROMPT_VERSION = "author.v2"
+UI_PROMPT_VERSION = "author-ui.v1"
 TOOL_NAMES = frozenset({"write_test", "check_tests", "search_specs", "get_story", "get_openapi"})
 
 
@@ -48,24 +49,30 @@ async def author_tests(
     openapi_text: str,
     test_data: str,
     tools: Sequence[Tool],
+    sitemap_text: str | None = None,
 ) -> AgentResult[AuthoredTests]:
+    """API tests by default; UI tests (Playwright, page objects) when a site map is given."""
     unknown = {t.spec.name for t in tools} - TOOL_NAMES
     if unknown:
         raise ValueError(f"tools not allowed for the Test Author: {sorted(unknown)}")
+    context = (
+        quote("site map", sitemap_text) if sitemap_text is not None
+        else quote("openapi", openapi_text)
+    )  # fmt: skip
     user = "\n\n".join(
         [
             quote("test data", test_data),
             quote("user story", story_text),
-            quote("openapi", openapi_text),
+            context,
             quote("test cases", json.dumps([c.model_dump() for c in cases], indent=1)),
             "Write the tests for these cases now.",
         ]
     )
     return await run_agent(
-        name="author",
+        name="author-ui" if sitemap_text is not None else "author",
         client=client,
         budget=budget,
-        system=load_prompt(PROMPT_VERSION),
+        system=load_prompt(UI_PROMPT_VERSION if sitemap_text is not None else PROMPT_VERSION),
         user=user,
         output_model=AuthoredTests,
         tools=tools,

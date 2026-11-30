@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     runs_dir: Path = Path("runs")
     docker_binary: str = "docker"
     sandbox_timeout_s: float = 600.0
+    # Microsoft's Playwright MCP server, pinned by digest; started per exploration.
+    playwright_mcp_image: str = (
+        "mcr.microsoft.com/playwright/mcp@sha256:"
+        "2dfc17e08e8db54678ec965ce9ffb4100be0aa68135774d761bac9035ceb6668"
+    )
 
     # Any OpenAI-compatible endpoint. Azure OpenAI: https://<resource>.openai.azure.com/openai/v1/
     llm_base_url: str = "http://localhost:11434/v1"

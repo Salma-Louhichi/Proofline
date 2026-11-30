@@ -96,7 +96,7 @@ async def test_shutdown_releases_the_run_and_another_worker_finishes_it(
     assert paused.lease_owner is None  # released at once, no need to wait for expiry
     assert reaper.calls == [run_id]
 
-    engine2 = make_engine_for(repo, registry, tmp_path, ScriptedLLM([PLAN, *[author] * 8]),
+    engine2 = make_engine_for(repo, registry, tmp_path, ScriptedLLM([PLAN, *[author] * 15]),
                               FakeSandbox())  # fmt: skip
     finished_id = await worker(repo, engine2, Reaper(), "w2").run_once()
     assert finished_id == run_id
@@ -126,7 +126,7 @@ async def test_lost_lease_hands_over_without_touching_state(
 async def test_run_forever_picks_up_queued_runs(
     repo: Repository, registry: TargetRegistry, tmp_path: Path
 ) -> None:
-    engine = make_engine_for(repo, registry, tmp_path, ScriptedLLM([PLAN, *[author] * 8]),
+    engine = make_engine_for(repo, registry, tmp_path, ScriptedLLM([PLAN, *[author] * 15]),
                              FakeSandbox())  # fmt: skip
     run_id = await new_run(repo, registry)
     w = worker(repo, engine, Reaper(), "w1")

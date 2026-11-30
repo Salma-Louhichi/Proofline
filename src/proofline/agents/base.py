@@ -129,7 +129,11 @@ async def run_agent[T: BaseModel](
         except (ValueError, ValidationError) as exc:
             invalid += 1
             if invalid > MAX_INVALID_ANSWERS:
-                raise AgentError(f"{name}: no valid final answer after {invalid} tries") from exc
+                reply_start = " ".join((reply.content or "(empty)").split())[:300]
+                raise AgentError(
+                    f"{name}: no valid final answer after {invalid} tries; "
+                    f"last error: {' '.join(str(exc).split())[:500]}; reply began: {reply_start}"
+                ) from exc
             messages.append(
                 Message.user(
                     "Your final answer was not valid. Reply with only a JSON object matching "

@@ -34,7 +34,8 @@ LOG_TAIL_CHARS = 4000
 class SandboxLimits(BaseModel):
     cpus: float = Field(default=2.0, gt=0, le=8)
     memory_mb: int = Field(default=2048, ge=128, le=16384)
-    pids: int = Field(default=256, ge=16, le=4096)
+    pids: int = Field(default=512, ge=16, le=4096)  # Chromium alone uses ~100 threads
+    shm_mb: int = Field(default=256, ge=64, le=2048)
     tmpfs_mb: int = Field(default=256, ge=16, le=2048)
     timeout_s: float = Field(default=600.0, gt=0, le=3600)
     per_test_timeout_s: int = Field(default=60, ge=1, le=600)
@@ -79,6 +80,7 @@ def build_docker_command(request: SandboxRequest, docker: str = "docker") -> lis
         "--memory-swap", f"{limits.memory_mb}m",
         "--pids-limit", str(limits.pids),
         "--tmpfs", f"/tmp:rw,noexec,nosuid,size={limits.tmpfs_mb}m",  # noqa: S108
+        "--shm-size", f"{limits.shm_mb}m",
         "--mount", f"type=bind,src={request.tests_dir.resolve()},dst={CONTAINER_TESTS},readonly",
         "--mount", f"type=bind,src={request.artifacts_dir.resolve()},dst={CONTAINER_ARTIFACTS}",
     ]  # fmt: skip

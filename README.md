@@ -10,10 +10,10 @@ user stories and its OpenAPI spec. It plans the tests, writes and runs API and U
 tests in a sandbox, triages the failures and drafts bug reports, then waits for a
 human to approve before anything is filed or merged.
 
-> **Status: v0.2.0.** The Test Planner and Test Author generate API tests from
-> user stories and an OpenAPI spec, through MCP tool servers, in a persisted
-> state machine that survives restarts and can be cancelled; a REST API and a
-> worker run it all in Docker. UI testing, triage, approvals, RAG and Azure
+> **Status: v0.3.0.** Proofline plans tests from user stories and an OpenAPI
+> spec, explores the UI in a sandboxed browser, writes API and Playwright UI
+> tests through MCP tool servers, and runs them in a sandbox, in a persisted
+> state machine that survives restarts. Triage, approvals, RAG and Azure
 > deployment follow on the [roadmap](docs/roadmap.md). Every number below comes
 > from a recorded run.
 
@@ -32,9 +32,12 @@ flowchart LR
     B -->|gate 2: approval| G[GitHub issue<br/>+ test PR]
 ```
 
-1. **Plan**: one or more test cases per acceptance criterion, ranked by risk.
-2. **Explore**: a browser agent maps pages, forms and accessible names.
-3. **Write**: pytest + httpx API tests, Playwright UI tests with page objects.
+1. **Plan**: one or more test cases per acceptance criterion, ranked by risk;
+   code checks that every criterion is covered.
+2. **Explore**: a browser agent (Playwright MCP, sandboxed) maps pages and
+   accessible names.
+3. **Write**: pytest + httpx API tests, Playwright UI tests with page objects
+   and role/label selectors.
 4. **Run**: in a throwaway container that can reach the app under test and
    nothing else.
 5. **Triage**: a failure is rerun up to 3 times in plain Python before any model
@@ -51,17 +54,16 @@ Proofline is scored on [ShopLite](benchmark/shoplite), a small shop with
 [seeded bugs](benchmark/bugs.yaml), so the right answer is known. Each seeded
 bug is proven detectable by ShopLite's own tests in CI (`proofline bench check`).
 
-MVP results (API tests only, 8 seeded bugs, one run each, 30 November 2026):
+Latest (API + UI tests, all 20 seeded bugs, one run, 30 November 2026):
 
 | Configuration | Bugs found | False alarms | Valid tests | Criteria covered | $ per run | Minutes |
 | --- | --- | --- | --- | --- | --- | --- |
-| gpt-5-mini | **8 / 8** | 1 | 34 / 35 | 34 / 37 | **$0.09** | 2.2 |
-| gpt-4.1-mini | 7 / 8 | 3 | 36 / 39 | 33 / 37 | $0.07 | 1.7 |
+| gpt-5-mini, API + UI | **16 / 20** | 4 | 38 / 42 | 33 / 37 | **$0.11** | 4.3 |
 | Schemathesis baseline (no LLM) | week 8 | | | | | |
 
-The first 8 bugs are the easy end of the benchmark; 12 subtler ones (UI,
-permissions, time zones, regressions) arrive in week 4. False alarms are tests
-that fail on the clean app; triage (week 5) exists to catch them. Details and
+By type: API logic 6/6, auth 4/4, error handling 3/3, UI 2/4, data 1/3. The two
+missed UI bugs had tests that were themselves wrong (false alarms), which is
+what triage and the repair loop (week 5) are for. Earlier runs, ablations and
 caveats: [docs/results.md](docs/results.md).
 
 ## Quickstart
@@ -156,7 +158,7 @@ src/proofline/
   storage/       SQLAlchemy models, repository, Alembic migrations
   api/           FastAPI REST API
   mcp_servers/   runner-mcp (sandboxed execution), specs-mcp (requirements search)
-  agents/        agent loop, Test Planner, Test Author, versioned prompts
+  agents/        agent loop, Test Planner, Explorer, Test Authors (API, UI), versioned prompts
   llm/           OpenAI-compatible client, prices, budgets, redaction
   runner/        sandbox launcher, pytest guard plugin, JUnit parsing
   guardrails/    targets and write scope
@@ -194,7 +196,6 @@ tests/           unit and Docker integration tests
 
 ## Known limitations
 
-- API tests only; UI testing with the Explorer starts in week 4.
 - Failures are not triaged yet, so a report can contain test bugs (week 5).
 - Results so far are single runs on one app; repeated runs and a second app
   come with the full benchmark (weeks 6 and 8).

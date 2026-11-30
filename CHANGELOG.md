@@ -6,6 +6,35 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
+UI testing and the full 20-bug benchmark: 16 of 20 seeded bugs found for $0.11.
+
+### Added
+
+- Explorer agent (`explorer.v1`) using Microsoft's Playwright MCP in a
+  throwaway, locked-down container on the internal network; it records a site
+  map of roles and accessible names (new EXPLORING state, `runs.sitemap`,
+  migration 0002).
+- UI Test Author (`author-ui.v1`): pytest-playwright tests with page objects and
+  role/label selectors only.
+- Runner image with Chromium; failure screenshots and traces kept as
+  artifacts; browser tests skipped on read-only targets.
+- `planner.v2` and a code check on the plan: every criterion gets a case, and
+  every criterion that mentions the UI gets a UI case, else the Planner is
+  asked once more.
+- Parallel test batches per story folder, limited per target
+  (`parallel_batches`, default 1).
+- 12 more seeded bugs (B09–B20): UI, auth, data and error-handling
+  regressions; 20 in total, each proven detectable.
+- Docs: results by bug type, ADR-007 (browser exploration), ADR-008 (parallel
+  batches), architecture and security updates.
+
+### Changed
+
+- Agent errors now include the last validation error and the start of the reply.
+- Sandbox: 512 processes and 256 MB shared memory (Chromium).
+
 ## [0.2.0] - 2026-11-30
 
 Runs are now durable: a persisted state machine, a worker with leases, a REST
@@ -78,6 +107,7 @@ with cost. gpt-5-mini found 8 of 8 seeded bugs for $0.09 per run.
   pre-commit, GitHub Actions CI, pip-audit, gitleaks.
 - Docs: PRD, security model, roadmap, ADR-001 to ADR-003.
 
-[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.1.0

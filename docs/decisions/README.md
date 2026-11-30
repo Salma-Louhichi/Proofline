@@ -11,3 +11,5 @@ and the trade-offs accepted. Format: context → decision → consequences.
 | [004](ADR-004-author-never-sees-results.md) | The Test Author never sees whether its tests pass; scoring replays one suite | Accepted |
 | [005](ADR-005-state-machine-and-leases.md) | A hand-written state machine in PostgreSQL, with leases | Accepted |
 | [006](ADR-006-mcp-tool-servers.md) | Agents use tools only through MCP servers with a scope fixed at launch | Accepted |
+| [007](ADR-007-browser-exploration.md) | The browser runs in its own sandbox; tests use roles and names from an Explorer's site map | Accepted |
+| [008](ADR-008-parallel-batches.md) | Parallel test batches are opt-in per target | Accepted |

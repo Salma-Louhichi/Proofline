@@ -1,7 +1,7 @@
 """Run states and the transitions allowed between them.
 
-Later milestones insert states (INDEXING, EXPLORING, TRIAGING,
-AWAITING_APPROVAL); the rules below stay the same: one forward path, and any
+Later milestones insert states (INDEXING, TRIAGING, AWAITING_APPROVAL); the
+rules below stay the same: one forward path, and any
 non-terminal state can end in FAILED, CANCELLED or STOPPED.
 """
 
@@ -13,6 +13,7 @@ from enum import StrEnum
 class RunState(StrEnum):
     QUEUED = "queued"
     PLANNING = "planning"
+    EXPLORING = "exploring"  # the Explorer maps the UI (skipped when no UI cases)
     AUTHORING = "authoring"
     EXECUTING = "executing"
     REPORTING = "reporting"
@@ -25,7 +26,8 @@ class RunState(StrEnum):
 TERMINAL = frozenset({RunState.COMPLETED, RunState.FAILED, RunState.CANCELLED, RunState.STOPPED})
 FORWARD: dict[RunState, RunState] = {
     RunState.QUEUED: RunState.PLANNING,
-    RunState.PLANNING: RunState.AUTHORING,
+    RunState.PLANNING: RunState.EXPLORING,
+    RunState.EXPLORING: RunState.AUTHORING,
     RunState.AUTHORING: RunState.EXECUTING,
     RunState.EXECUTING: RunState.REPORTING,
     RunState.REPORTING: RunState.COMPLETED,

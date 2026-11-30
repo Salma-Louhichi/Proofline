@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
@@ -13,7 +14,8 @@ if TYPE_CHECKING:
     from proofline.llm.client import LLMClient
     from proofline.specs import StorySet
 
-PROMPT_VERSION = "planner.v1"
+PROMPT_VERSION = "planner.v2"
+_MENTIONS_UI = re.compile(r"\bUI\b")
 
 
 class TestCase(BaseModel):
@@ -45,9 +47,23 @@ class TestPlan(BaseModel):
         covered = {c.criterion_id for c in self.cases}
         return sorted(set(stories.criteria) - covered)
 
+    def missing_ui(self, stories: StorySet) -> list[str]:
+        """Criteria that talk about the UI but have no "ui" case."""
+        with_ui = {c.criterion_id for c in self.cases if c.type == "ui"}
+        return sorted(
+            ac.id
+            for ac in stories.criteria.values()
+            if _MENTIONS_UI.search(ac.text) and ac.id not in with_ui
+        )
+
 
 async def plan_tests(
-    client: LLMClient, budget: Budget, stories: StorySet, openapi_text: str
+    client: LLMClient,
+    budget: Budget,
+    stories: StorySet,
+    openapi_text: str,
+    *,
+    repair_coverage: bool = True,
 ) -> AgentResult[TestPlan]:
     user = "\n\n".join(
         [
@@ -64,8 +80,54 @@ async def plan_tests(
         user=user,
         output_model=TestPlan,
     )
-    unknown = {c.criterion_id for c in result.output.cases} - set(stories.criteria)
-    if unknown:
-        # Hallucinated criteria are dropped rather than trusted.
-        result.output.cases = [c for c in result.output.cases if c.criterion_id not in unknown]
+    _drop_unknown(result.output, stories)
+    missing = result.output.uncovered(stories)
+    missing_ui = [c for c in result.output.missing_ui(stories) if c not in missing]
+    if (missing or missing_ui) and repair_coverage:
+        # Coverage is checked by code, not trusted: ask once for what is missing.
+        asks = []
+        if missing:
+            asks.append(
+                "These acceptance criteria have no test case yet: " + ", ".join(missing) + "."
+            )
+        if missing_ui:
+            asks.append(
+                'These criteria describe the web UI but have no "ui" case: '
+                + ", ".join(missing_ui)
+                + '. Add one "ui" case for each.'
+            )
+        extra = await run_agent(
+            name="planner",
+            client=client,
+            budget=budget,
+            system=load_prompt(PROMPT_VERSION),
+            user="\n\n".join(
+                [
+                    quote("user stories", stories.as_text()),
+                    quote("openapi", openapi_text),
+                    *asks,
+                    "Write test cases for these only, numbered from "
+                    f"TC-{len(result.output.cases) + 1:03d}.",
+                ]
+            ),
+            output_model=TestPlan,
+        )
+        _drop_unknown(extra.output, stories)
+        wanted = set(missing) | set(missing_ui)
+        result.output.cases += [c for c in extra.output.cases if c.criterion_id in wanted]
+        result.usage = result.usage + extra.usage
+        result.cost_usd += extra.cost_usd
+    _renumber(result.output)
     return result
+
+
+def _drop_unknown(plan: TestPlan, stories: StorySet) -> None:
+    """Hallucinated criteria are dropped rather than trusted."""
+    known = set(stories.criteria)
+    plan.cases = [c for c in plan.cases if c.criterion_id in known]
+
+
+def _renumber(plan: TestPlan) -> None:
+    """Unique, gap-free ids (TC-001…) whatever the model produced."""
+    for index, case in enumerate(plan.cases, start=1):
+        case.id = f"TC-{index:03d}"

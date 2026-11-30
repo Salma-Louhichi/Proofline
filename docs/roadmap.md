@@ -36,10 +36,12 @@ Done when: a run survives `docker compose restart` and finishes. ✅ Released by
 
 ## Week 4 (22–28 Dec): UI testing with the browser
 
-- [ ] Playwright MCP container; Explorer agent builds a site map of ShopLite
-- [ ] Test Author writes Playwright UI tests with page objects
-- [ ] Seed the remaining 12 bugs (UI, auth, data, regressions)
-- [ ] Parallel execution with an asyncio semaphore
+- [x] Playwright MCP container; Explorer agent builds a site map of ShopLite
+- [x] Test Author writes Playwright UI tests with page objects
+- [x] Seed the remaining 12 bugs (UI, auth, data, regressions)
+- [x] Parallel execution with an asyncio semaphore (opt-in per target, ADR-008)
+
+Done when: UI tests find at least one seeded UI bug. ✅ B09 and B10 (and B08 through the UI); 16 of 20 overall.
 
 ## Week 5 (29 Dec–4 Jan): triage, repair and bug reports
 
