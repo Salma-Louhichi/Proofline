@@ -377,8 +377,6 @@ class Shop:
     def cancel_order(self, user: User, order_id: int) -> Order:
         with self._lock:
             order = self.get_order(user, order_id)
-            if order.status != "pending":
-                raise ConflictError("only pending orders can be cancelled")
             for line in order.lines:
                 self.products[line.product_id].stock += line.quantity
             order.status = "cancelled"
