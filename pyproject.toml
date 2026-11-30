@@ -71,11 +71,12 @@ ignore = [
     "S101",  # assert is how pytest works
     "S603",  # subprocess calls are deliberate (docker, git) and use argument lists
     "S607",
+    "N818",  # *Violation reads better than *ViolationError for policy refusals
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "S108", "S311"]
-"benchmark/shoplite/tests/**" = ["S105", "S106"]
+"tests/**" = ["S105", "S106", "S108", "S311", "TC"]
+"benchmark/shoplite/tests/**" = ["S105", "S106", "TC"]
 "examples/**" = ["S105", "S106"]
 
 [tool.ruff.lint.flake8-type-checking]
@@ -104,6 +105,7 @@ source = ["proofline"]
 branch = true
 
 [tool.coverage.report]
+fail_under = 85
 show_missing = true
 skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]

@@ -1,0 +1,96 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON: "3.12"
+
+jobs:
+  lint:
+    name: lint and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check --output-format=github .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: ShopLite openapi.json is up to date
+        working-directory: benchmark/shoplite
+        run: uv run --project ../.. python export_openapi.py --check
+
+  test:
+    name: unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Proofline unit tests (coverage gate 85%)
+        run: uv run pytest -m "not docker" --cov --cov-report=term --cov-report=xml
+      - name: ShopLite tests
+        working-directory: benchmark/shoplite
+        run: uv run --project ../.. pytest
+      - name: Every seeded bug is detectable
+        run: uv run proofline bench check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+
+  integration:
+    name: sandbox integration (docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Build images
+        run: |
+          docker compose build
+          docker compose --profile build-only build runner
+      - run: docker compose up -d --wait shoplite
+      - run: uv run pytest -m docker -v
+      - name: Smoke suite through the CLI
+        run: uv run proofline sandbox run examples/shoplite_smoke --target shoplite
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down
+
+  security:
+    name: supply chain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: pip-audit
+        run: make audit
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
