@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
@@ -30,6 +31,15 @@ app.add_typer(bench_app, name="bench")
 
 console = Console()
 BENCH_DIR = Path("benchmark")
+
+
+class Decision(StrEnum):
+    approve = "approve"
+    reject = "reject"
+
+
+ApproverOpt = Annotated[str, typer.Option(help="Name recorded with the decision.")]
+ReasonOpt = Annotated[str | None, typer.Option(help="Why (for a rejection).")]
 
 
 @app.command()
@@ -164,6 +174,9 @@ def run(
     target: Annotated[str, typer.Option("--target", "-t", help="Registered target name.")],
     max_usd: Annotated[float | None, typer.Option(help="Dollar cap for this run.")] = None,
     model: Annotated[str | None, typer.Option(help="Model (deployment) name.")] = None,
+    plan_review: Annotated[
+        bool, typer.Option(help="Gate 1: wait for a human to approve the plan.")
+    ] = False,
 ) -> None:
     """Create a run and drive it here until it finishes (no separate worker needed)."""
     from proofline.orchestrator.runconfig import RunOptions, build_run_config
@@ -173,7 +186,9 @@ def run(
         state = await build_app()
         try:
             config = build_run_config(
-                state.registry.get(target), state.settings, RunOptions(max_usd=max_usd, model=model)
+                state.registry.get(target),
+                state.settings,
+                RunOptions(max_usd=max_usd, model=model, plan_review=plan_review),
             )
             created = await state.repo.create_run(target, config)
             console.print(f"Run {created.id}: {target} with {config['model']}…")
@@ -181,6 +196,11 @@ def run(
             finished = await state.repo.get_run(created.id)
             if finished.report:
                 console.print(finished.report)
+            if finished.state in {"awaiting_approval", "plan_review"}:
+                console.print(
+                    f"Waiting for a human: open /review/{finished.id} on the API, or run "
+                    f"`proofline review show {finished.id}`; then `proofline resume {finished.id}`."
+                )
             console.print(
                 f"Run {finished.id} {finished.state}"
                 + (f" ({finished.stop_reason})" if finished.stop_reason else "")
@@ -195,7 +215,7 @@ def run(
     except PolicyViolation as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(2) from exc
-    raise typer.Exit(0 if final == "completed" else 1)
+    raise typer.Exit(0 if final in {"completed", "awaiting_approval", "plan_review"} else 1)
 
 
 @app.command()
@@ -252,8 +272,14 @@ def runs_list(limit: Annotated[int, typer.Option()] = 20) -> None:
         state = await build_app()
         table = Table("id", "target", "state", "cost", "created", "reason")
         for r in await state.repo.list_runs(limit):
-            table.add_row(r.id, r.target, r.state, f"${r.cost_usd:.4f}",
-                          f"{r.created_at:%Y-%m-%d %H:%M}", r.stop_reason or "")  # fmt: skip
+            table.add_row(
+                r.id,
+                r.target,
+                r.state,
+                f"${r.cost_usd:.4f}",
+                f"{r.created_at:%Y-%m-%d %H:%M}",
+                r.stop_reason or "",
+            )
         console.print(table)
         await state.close()
 
@@ -299,3 +325,173 @@ def bench_score(
     markdown = score.markdown()
     (run_dir / "bench.md").write_text(markdown, encoding="utf-8")
     console.print(markdown)
+
+
+keys_app = typer.Typer(help="Approval signing keys.", no_args_is_help=True)
+review_app = typer.Typer(
+    help="Approve or reject plans, bug reports and test PRs.", no_args_is_help=True
+)
+app.add_typer(keys_app, name="keys")
+app.add_typer(review_app, name="review")
+
+
+@keys_app.command("generate")
+def keys_generate(env_file: Annotated[Path, typer.Option()] = Path(".env")) -> None:
+    """Create an Ed25519 key pair for approval tokens and append it to .env."""
+    from proofline.approvals import generate_keypair
+
+    existing = env_file.read_text(encoding="utf-8") if env_file.exists() else ""
+    if "PROOFLINE_APPROVAL_PRIVATE_KEY=" in existing:
+        console.print(f"{env_file} already has approval keys; nothing changed")
+        return
+    private, public = generate_keypair()
+    with env_file.open("a", encoding="utf-8") as fh:
+        fh.write(
+            f"PROOFLINE_APPROVAL_PRIVATE_KEY={private}\nPROOFLINE_APPROVAL_PUBLIC_KEY={public}\n"
+        )
+    env_file.chmod(0o600)
+    console.print(f"approval keys written to {env_file} (the private key stays with the API)")
+
+
+@app.command()
+def resume(run_id: str) -> None:
+    """Drive RUN_ID here until it finishes or waits for a human (e.g. after approvals)."""
+    from proofline.wiring import build_app
+
+    async def main() -> str:
+        state = await build_app()
+        try:
+            await state.worker().run_once(run_id)
+            run_row = await state.repo.get_run(run_id)
+            console.print(
+                f"Run {run_id} {run_row.state}"
+                + (f" ({run_row.stop_reason})" if run_row.stop_reason else "")
+            )
+            return run_row.state
+        finally:
+            await state.close()
+
+    final = asyncio.run(main())
+    raise typer.Exit(0 if final not in {"failed", "stopped", "cancelled"} else 1)
+
+
+def _review_call(work: object) -> None:
+    from proofline.review import ReviewError
+    from proofline.wiring import build_app
+
+    async def main() -> None:
+        state = await build_app()
+        try:
+            await work(state)  # type: ignore[operator]
+        except (ReviewError, KeyError) as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        finally:
+            await state.close()
+
+    asyncio.run(main())
+
+
+@review_app.command("show")
+def review_show(run_id: str) -> None:
+    """What RUN_ID is waiting for."""
+    from proofline.review import review_state
+
+    async def work(state: Any) -> None:
+        rs = await review_state(state.repo, run_id)
+        console.print(f"Run {run_id}: {rs.state}" + (" · plan waiting" if rs.plan_pending else ""))
+        for bug in rs.bugs:
+            console.print(
+                f"  bug {bug['id']} ({bug['status']}, {bug['severity']}): {bug['title']}",
+                markup=False,
+            )
+        for f in rs.needs_human:
+            console.print(
+                f"  failure {f['id']} needs a human: {f['node_id']} ({f['summary']})", markup=False
+            )
+        if rs.test_pr:
+            console.print(
+                f"  test PR: {len(rs.test_pr['files'])} files, "
+                f"{rs.test_pr['decision'] or 'pending'}"
+            )
+
+    _review_call(work)
+
+
+@review_app.command("plan")
+def review_plan(
+    run_id: str, decision: Decision, approver: ApproverOpt = "cli", reason: ReasonOpt = None
+) -> None:
+    """Gate 1: approve or reject the plan."""
+    from proofline.review import decide_plan
+
+    async def work(state: Any) -> None:
+        await decide_plan(
+            state.repo, state.settings, run_id, decision.value, approver, reason=reason
+        )
+
+    _review_call(work)
+
+
+@review_app.command("bug")
+def review_bug(
+    run_id: str,
+    bug_id: int,
+    decision: Decision,
+    approver: ApproverOpt = "cli",
+    reason: ReasonOpt = None,
+) -> None:
+    """Gate 2: approve or reject one bug report."""
+    from proofline.review import decide_bug
+
+    async def work(state: Any) -> None:
+        await decide_bug(
+            state.repo, state.settings, run_id, bug_id, decision.value, approver, reason=reason
+        )
+
+    _review_call(work)
+
+
+@review_app.command("test-pr")
+def review_test_pr(
+    run_id: str, decision: Decision, approver: ApproverOpt = "cli", reason: ReasonOpt = None
+) -> None:
+    """Gate 2: approve or reject the test pull request."""
+    from proofline.review import decide_test_pr
+
+    async def work(state: Any) -> None:
+        await decide_test_pr(state.repo, state.settings, run_id, decision.value, approver, reason)
+
+    _review_call(work)
+
+
+@review_app.command("verdict")
+def review_verdict(
+    run_id: str, failure_id: int, verdict: str, approver: ApproverOpt = "cli"
+) -> None:
+    """Decide a failure the analyst was unsure about (product_bug, test_bug, flaky, environment)."""
+    from proofline.review import resolve_failure
+
+    async def work(state: Any) -> None:
+        await resolve_failure(state.repo, run_id, failure_id, verdict, approver)  # type: ignore[arg-type]
+
+    _review_call(work)
+
+
+@bench_app.command("serve")
+def bench_serve(
+    bugs: Annotated[list[str], typer.Argument(help="Seeded bug ids to apply, e.g. B07 B10.")],
+    alias: Annotated[str, typer.Option(help="Host name on the sandbox network.")] = "shoplite-demo",
+    bench_dir: Annotated[Path, typer.Option()] = BENCH_DIR,
+) -> None:
+    """Run ShopLite with seeded bugs as a separate target (stop with `docker rm -f`)."""
+    from proofline.bench.score import serve_variant
+
+    name = asyncio.run(
+        serve_variant(
+            bugs=bugs, bench_dir=bench_dir, alias=alias, network=Settings().sandbox_network
+        )
+    )
+    console.print(
+        f"{name} is serving {', '.join(bugs)} at http://{alias}:8000 on the sandbox network"
+    )

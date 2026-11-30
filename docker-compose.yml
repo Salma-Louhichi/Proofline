@@ -52,6 +52,11 @@ services:
       PROOFLINE_API_TOKEN: ${PROOFLINE_API_TOKEN:?set PROOFLINE_API_TOKEN in .env}
       # The API records which model a run will use; only the worker holds the key.
       PROOFLINE_LLM_MODEL: ${PROOFLINE_LLM_MODEL:-gpt-5-mini}
+      # Only the API can sign approvals (review pages, /api/runs/{id}/.../decision).
+      PROOFLINE_APPROVAL_PRIVATE_KEY: ${PROOFLINE_APPROVAL_PRIVATE_KEY:-}
+      PROOFLINE_RUNS_DIR: ${PWD}/runs
+    volumes:
+      - ${PWD}/runs:${PWD}/runs:ro  # screenshots shown on the review pages
     ports:
       - "127.0.0.1:${PROOFLINE_API_PORT:-8090}:8080"
     read_only: true
@@ -76,6 +81,8 @@ services:
     environment:
       <<: *proofline-env
       PROOFLINE_RUNS_DIR: ${PWD}/runs
+      # The worker can verify approvals but never sign them (ADR-009).
+      PROOFLINE_APPROVAL_PRIVATE_KEY: ""
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PWD}/runs:${PWD}/runs

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ run.id }}{% endblock %}
+{% block content %}
+<h1>Run {{ run.id }}</h1>
+<p class="meta">{{ run.target }} · {{ run.config.model }} · state <strong>{{ run.state }}</strong> · ${{ "%.4f"|format(run.cost_usd) }}
+  {% if run.stop_reason %}· {{ run.stop_reason }}{% endif %}</p>
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+{% if review.plan_pending %}
+<h2>Gate 1: test plan ({{ plan.cases|length }} cases)</h2>
+<table>
+  <thead><tr><th>Case</th><th>Criterion</th><th>Type</th><th>Priority</th><th>Title</th></tr></thead>
+  <tbody>{% for c in plan.cases %}<tr><td>{{ c.id }}</td><td>{{ c.criterion_id }}</td><td>{{ c.type }}</td><td>{{ c.priority }}</td><td>{{ c.title }}</td></tr>{% endfor %}</tbody>
+</table>
+<form method="post" action="/review/{{ run.id }}/plan" class="row">
+  <button type="submit" name="decision" value="approve" class="approve">Approve plan</button>
+  <input type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
+  <button type="submit" name="decision" value="reject" class="reject">Reject and cancel the run</button>
+</form>
+{% endif %}
+
+{% if review.needs_human %}
+<h2>Needs a human ({{ review.needs_human|length }})</h2>
+{% for f in review.needs_human %}
+<div class="card">
+  <div><code>{{ f.node_id }}</code></div>
+  <p class="meta">Analyst: {{ f.verdict or "?" }} at {{ "%.2f"|format(f.confidence or 0) }} · reruns {{ f.reruns|join(", ") }}</p>
+  <p>{{ f.summary }}</p>
+  <pre>{{ f.message }}</pre>
+  <form method="post" action="/review/{{ run.id }}/failures/{{ f.id }}" class="row">
+    {% for v in ["product_bug", "test_bug", "flaky", "environment"] %}
+    <button type="submit" name="verdict" value="{{ v }}">{{ v.replace("_", " ") }}</button>
+    {% endfor %}
+  </form>
+</div>
+{% endfor %}
+{% endif %}
+
+<h2>Bug reports ({{ review.bugs|length }})</h2>
+{% for bug in review.bugs %}{% set editable = run.state == "awaiting_approval" %}{% include "bug_card.html" %}
+{% else %}<p>No product bugs were confirmed in this run.</p>{% endfor %}
+
+{% if review.test_pr %}
+<h2>Gate 2: test pull request</h2>
+<div class="card">
+  <p>{{ review.test_pr.files|length }} test modules · content hash <code>{{ review.test_pr.content_sha256[:12] }}</code>
+    {% if review.test_pr.decision %}· <span class="badge {{ review.test_pr.decision }}d">{{ review.test_pr.decision }}d</span>{% endif %}</p>
+  <ul>{% for path in review.test_pr.files %}<li><a href="/review/{{ run.id }}/files/{{ path }}"><code>{{ path }}</code></a></li>{% endfor %}</ul>
+  {% if not review.test_pr.decision and run.state == "awaiting_approval" %}
+  <form method="post" action="/review/{{ run.id }}/test-pr" class="row">
+    <button type="submit" name="decision" value="approve" class="approve">Approve pull request</button>
+    <input type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
+    <button type="submit" name="decision" value="reject" class="reject">Reject</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if run.report %}<h2>Report</h2><pre>{{ run.report }}</pre>{% endif %}
+{% endblock %}

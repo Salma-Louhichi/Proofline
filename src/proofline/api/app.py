@@ -17,16 +17,37 @@ from fastapi.responses import PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from proofline import __version__
+from proofline import __version__, review
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions, build_run_config
 from proofline.storage.models import Run
 from proofline.storage.repo import RunNotFoundError
+from proofline.web import routes as web_routes
 from proofline.wiring import App, build_app
 
 _bearer = HTTPBearer(auto_error=False)
+
+
+class Decided(BaseModel):
+    decision: review.Decision
+    approver: str = Field(default="api", min_length=1, max_length=60)
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class PlanDecision(Decided):
+    plan: dict[str, Any] | None = Field(default=None, description="An edited plan (optional).")
+
+
+class BugDecision(Decided):
+    title: str | None = Field(default=None, max_length=120)
+    body: str | None = Field(default=None, max_length=20000)
+
+
+class VerdictIn(BaseModel):
+    verdict: review.HumanVerdict
+    approver: str = Field(default="api", min_length=1, max_length=60)
 
 
 class RunCreate(RunOptions):
@@ -46,10 +67,15 @@ class RunSummaryOut(BaseModel):
     @classmethod
     def of(cls, run: Run) -> RunSummaryOut:
         return cls(
-            id=run.id, target=run.target, state=run.state, created_at=run.created_at,
-            finished_at=run.finished_at, cost_usd=round(run.cost_usd, 6),
-            stop_reason=run.stop_reason, cancel_requested=run.cancel_requested,
-        )  # fmt: skip
+            id=run.id,
+            target=run.target,
+            state=run.state,
+            created_at=run.created_at,
+            finished_at=run.finished_at,
+            cost_usd=round(run.cost_usd, 6),
+            stop_reason=run.stop_reason,
+            cancel_requested=run.cancel_requested,
+        )
 
 
 class EventOut(BaseModel):
@@ -125,8 +151,7 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    @api.post("/api/runs", status_code=status.HTTP_201_CREATED, dependencies=[Auth],
-              tags=["runs"])  # fmt: skip
+    @api.post("/api/runs", status_code=status.HTTP_201_CREATED, dependencies=[Auth], tags=["runs"])
     async def create_run(body: RunCreate, app: AppDep) -> RunSummaryOut:
         """Queue a run. A worker picks it up; poll GET /api/runs/{id} for progress."""
         try:
@@ -148,15 +173,25 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         summary = (run.execution or {}).get("summary") if run.execution else None
         return RunOut(
             **RunSummaryOut.of(run).model_dump(),
-            config=run.config, started_at=run.started_at,
+            config=run.config,
+            started_at=run.started_at,
             cost_by_agent={k: round(v, 6) for k, v in (run.cost_by_agent or {}).items()},
-            llm_calls=run.llm_calls, attempts=run.attempts,
+            llm_calls=run.llm_calls,
+            attempts=run.attempts,
             plan_cases=len(run.plan["cases"]) if run.plan else None,
             stories={s: w.status for s, w in sorted(work.items())},
             summary=summary,
-            events=[EventOut(at=e.at, kind=e.kind, from_state=e.from_state,
-                             to_state=e.to_state, detail=e.detail) for e in events],
-        )  # fmt: skip
+            events=[
+                EventOut(
+                    at=e.at,
+                    kind=e.kind,
+                    from_state=e.from_state,
+                    to_state=e.to_state,
+                    detail=e.detail,
+                )
+                for e in events
+            ],
+        )
 
     @api.get("/api/runs/{run_id}/results", dependencies=[Auth], tags=["runs"])
     async def get_results(run_id: str, app: AppDep) -> list[dict[str, Any]]:
@@ -167,19 +202,101 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         cases: list[dict[str, Any]] = run.execution.get("cases", [])
         return cases
 
-    @api.get("/api/runs/{run_id}/report", dependencies=[Auth], tags=["runs"],
-             response_class=PlainTextResponse)  # fmt: skip
+    @api.get(
+        "/api/runs/{run_id}/report",
+        dependencies=[Auth],
+        tags=["runs"],
+        response_class=PlainTextResponse,
+    )
     async def get_report(run_id: str, app: AppDep) -> PlainTextResponse:
         run = await load(app, run_id)
         if not run.report:
             raise HTTPException(status.HTTP_409_CONFLICT, f"run is {run.state}, no report yet")
         return PlainTextResponse(run.report, media_type="text/markdown; charset=utf-8")
 
-    @api.post("/api/runs/{run_id}/cancel", status_code=status.HTTP_202_ACCEPTED,
-              dependencies=[Auth], tags=["runs"])  # fmt: skip
+    @api.post(
+        "/api/runs/{run_id}/cancel",
+        status_code=status.HTTP_202_ACCEPTED,
+        dependencies=[Auth],
+        tags=["runs"],
+    )
     async def cancel_run(run_id: str, app: AppDep) -> RunSummaryOut:
         """Ask the worker to stop the run and remove its sandbox containers."""
         await load(app, run_id)
         return RunSummaryOut.of(await app.repo.request_cancel(run_id))
 
+    # -- review (gate 1 and gate 2) ------------------------------------------
+
+    async def guarded(call: Any) -> Any:
+        try:
+            return await call
+        except review.ReviewError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except (RunNotFoundError, KeyError) as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "not found") from exc
+
+    @api.get("/api/runs/{run_id}/review", dependencies=[Auth], tags=["review"])
+    async def get_review(run_id: str, app: AppDep) -> review.ReviewState:
+        """Everything waiting for a human: plan, bug reports, uncertain verdicts, test PR."""
+        state: review.ReviewState = await guarded(review.review_state(app.repo, run_id))
+        return state
+
+    @api.post("/api/runs/{run_id}/plan/decision", dependencies=[Auth], tags=["review"])
+    async def plan_decision(run_id: str, body: PlanDecision, app: AppDep) -> RunSummaryOut:
+        await guarded(
+            review.decide_plan(
+                app.repo,
+                app.settings,
+                run_id,
+                body.decision,
+                body.approver,
+                plan=body.plan,
+                reason=body.reason,
+            )
+        )
+        return RunSummaryOut.of(await app.repo.get_run(run_id))
+
+    @api.post("/api/runs/{run_id}/bugs/{bug_id}/decision", dependencies=[Auth], tags=["review"])
+    async def bug_decision(
+        run_id: str, bug_id: int, body: BugDecision, app: AppDep
+    ) -> RunSummaryOut:
+        """Approve (optionally with an edited title/body) or reject a drafted bug report."""
+        await guarded(
+            review.decide_bug(
+                app.repo,
+                app.settings,
+                run_id,
+                bug_id,
+                body.decision,
+                body.approver,
+                title=body.title,
+                body=body.body,
+                reason=body.reason,
+            )
+        )
+        return RunSummaryOut.of(await app.repo.get_run(run_id))
+
+    @api.post("/api/runs/{run_id}/test-pr/decision", dependencies=[Auth], tags=["review"])
+    async def pr_decision(run_id: str, body: Decided, app: AppDep) -> RunSummaryOut:
+        await guarded(
+            review.decide_test_pr(
+                app.repo, app.settings, run_id, body.decision, body.approver, body.reason
+            )
+        )
+        return RunSummaryOut.of(await app.repo.get_run(run_id))
+
+    @api.post(
+        "/api/runs/{run_id}/failures/{failure_id}/verdict", dependencies=[Auth], tags=["review"]
+    )
+    async def failure_verdict(
+        run_id: str, failure_id: int, body: VerdictIn, app: AppDep
+    ) -> RunSummaryOut:
+        """Decide a failure the Triage Analyst was not sure about."""
+        await guarded(
+            review.resolve_failure(app.repo, run_id, failure_id, body.verdict, body.approver)
+        )
+        return RunSummaryOut.of(await app.repo.get_run(run_id))
+
+    api.include_router(web_routes.router)
+    api.mount("/review/static", web_routes.static, name="review-static")
     return api

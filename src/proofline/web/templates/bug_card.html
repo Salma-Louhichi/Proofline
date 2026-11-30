@@ -1,0 +1,24 @@
+<div class="card" id="bug-{{ bug.id }}">
+  <div><strong>{{ bug.title }}</strong> <span class="badge {{ bug.severity }}">{{ bug.severity }}</span>
+    <span class="badge {{ bug.status }}">{{ bug.status }}</span>
+    <span class="meta">{{ bug.story_id or "" }} {{ bug.criterion_id or "" }}</span></div>
+  {% if bug.status == "draft" and editable %}
+  <form hx-post="/review/{{ run_id }}/bugs/{{ bug.id }}" hx-target="#bug-{{ bug.id }}" hx-swap="outerHTML">
+    <label for="title-{{ bug.id }}">Title</label>
+    <input id="title-{{ bug.id }}" name="title" type="text" value="{{ bug.title }}" maxlength="120">
+    <label for="body-{{ bug.id }}">Body (Markdown, filed exactly as approved)</label>
+    <textarea id="body-{{ bug.id }}" name="body">{{ bug.body }}</textarea>
+    <div class="row">
+      <button type="submit" name="decision" value="approve" class="approve">Approve and file</button>
+      <input type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
+      <button type="submit" name="decision" value="reject" class="reject">Reject</button>
+    </div>
+  </form>
+  {% else %}
+  <pre>{{ bug.body }}</pre>
+  {% if bug.issue_url %}<p>Filed: <a href="{{ bug.issue_url }}">{{ bug.issue_url }}</a></p>{% endif %}
+  {% endif %}
+  {% for path in bug.attachments %}{% if path.endswith(".png") %}
+  <img class="shot" src="/review/{{ run_id }}/artifact?path={{ path | urlencode }}" alt="Screenshot attached to {{ bug.title }}">
+  {% endif %}{% endfor %}
+</div>

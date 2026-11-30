@@ -83,6 +83,7 @@ jobs:
           curl -sf -X POST localhost:8090/api/runs -H "Authorization: Bearer $PROOFLINE_API_TOKEN" \
             -H 'content-type: application/json' -d '{"target": "shoplite"}' | grep -q '"state":"queued"'
           curl -sf localhost:8090/api/runs -H "Authorization: Bearer $PROOFLINE_API_TOKEN" | grep -q shoplite
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8090/review)" = 303
       - if: failure()
         run: docker compose logs
       - if: always()

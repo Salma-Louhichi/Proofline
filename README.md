@@ -10,12 +10,12 @@ user stories and its OpenAPI spec. It plans the tests, writes and runs API and U
 tests in a sandbox, triages the failures and drafts bug reports, then waits for a
 human to approve before anything is filed or merged.
 
-> **Status: v0.3.0.** Proofline plans tests from user stories and an OpenAPI
+> **Status: v0.4.0.** Proofline plans tests from user stories and an OpenAPI
 > spec, explores the UI in a sandboxed browser, writes API and Playwright UI
-> tests through MCP tool servers, and runs them in a sandbox, in a persisted
-> state machine that survives restarts. Triage, approvals, RAG and Azure
-> deployment follow on the [roadmap](docs/roadmap.md). Every number below comes
-> from a recorded run.
+> tests through MCP tool servers, runs them in a sandbox, triages failures
+> (reruns, rules, an analyst, a repair loop), drafts bug reports and waits for
+> a human to approve them. RAG, tracing and Azure deployment follow on the
+> [roadmap](docs/roadmap.md). Every number below comes from a recorded run.
 
 ## How it works
 
@@ -97,6 +97,13 @@ curl localhost:8090/api/runs/<id> -H "Authorization: Bearer $PROOFLINE_API_TOKEN
 A run survives `docker compose restart`: the worker hands it over and the next
 one resumes where it stopped ([architecture](docs/architecture.md)).
 
+When a run finds bugs it waits for you: open `http://localhost:8090/review`
+(sign in with the API token), edit and approve or reject each bug report and
+the test pull request. Approved items are filed by `tracker-mcp`, locally under
+`runs/<id>/published/` or on GitHub when the target's `tracker` says so. From
+the terminal: `proofline review show <id>`, `proofline review bug <id> <bug>
+approve`, `proofline resume <id>`.
+
 Each run writes `runs/<run-id>/` with the plan, the generated tests, sandbox
 artifacts, `report.md` (failures, requirement coverage, cost per agent) and,
 after scoring, `bench.md`.
@@ -141,24 +148,31 @@ in from the first week, and each one has a test. Full model:
 - **Supply chain**: images pinned by digest, container dependencies pinned with
   hashes, `pip-audit` and `gitleaks` in CI.
 
+- **Human approval, enforced cryptographically**: nothing is filed without a
+  human decision; approvals are Ed25519-signed over the exact content and
+  checked by `tracker-mcp`, which is the only component holding the GitHub token.
 - **Budgets**: every run has a dollar cap ($1.50 by default), a time cap and a
   tool-call cap per agent turn; unknown model prices are refused so the cap
   cannot be bypassed.
 - **Untrusted input stays data**: stories, specs and tool results reach the
   model wrapped as quoted data, and API keys are masked before any prompt.
 
-Planned: prompt-injection trap app, kill switch, signed approval tokens, Key
-Vault, OIDC deployment.
+Planned: prompt-injection trap app, Key Vault, OIDC deployment.
 
 ## Repository layout
 
 ```text
 src/proofline/
   orchestrator/  run states, engine (resumable steps), worker (leases, cancel)
+  triage/        reruns and rules (no LLM)
+  review.py      human gates, signed approvals
+  web/           review pages (Jinja2 + HTMX)
   storage/       SQLAlchemy models, repository, Alembic migrations
   api/           FastAPI REST API
-  mcp_servers/   runner-mcp (sandboxed execution), specs-mcp (requirements search)
-  agents/        agent loop, Test Planner, Explorer, Test Authors (API, UI), versioned prompts
+  mcp_servers/   runner-mcp (sandboxed execution), specs-mcp (requirements search),
+                 tracker-mcp (GitHub issues and PRs, approval required)
+  agents/        agent loop, Planner, Explorer, Test Authors (API, UI), Triage Analyst,
+                 Bug Reporter, versioned prompts
   llm/           OpenAI-compatible client, prices, budgets, redaction
   runner/        sandbox launcher, pytest guard plugin, JUnit parsing
   guardrails/    targets and write scope
@@ -196,7 +210,8 @@ tests/           unit and Docker integration tests
 
 ## Known limitations
 
-- Failures are not triaged yet, so a report can contain test bugs (week 5).
+- The Triage Analyst can be confidently wrong (one false report in the first
+  triage run); gate 2 is there for that, and the benchmark measures it.
 - Results so far are single runs on one app; repeated runs and a second app
   come with the full benchmark (weeks 6 and 8).
 - The in-process network guard can be undone by test code; the internal Docker

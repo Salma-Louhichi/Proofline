@@ -1,6 +1,6 @@
 [project]
 name = "proofline-qa"
-version = "0.3.0"
+version = "0.4.0"
 description = "A team of QA agents that turns user stories and an OpenAPI spec into executed test suites and triaged, human-approved bug reports."
 readme = "README.md"
 license = "MIT"
@@ -16,13 +16,16 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "cryptography>=44",
     "defusedxml>=0.7.1",
     "fastapi>=0.115",
     "httpx>=0.28",
+    "jinja2>=3.1",
     "mcp>=2.3.0",
     "openai>=1.60",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
+    "python-multipart>=0.0.20",
     "pyyaml>=6.0.2",
     "sqlalchemy[asyncio]>=2.0",
     "typer>=0.15",
@@ -89,6 +92,7 @@ ignore = [
 "examples/**" = ["S105", "S106"]
 # FastAPI resolves annotations at runtime, so its imports must stay real.
 "src/proofline/api/*" = ["TC"]
+"src/proofline/web/*" = ["TC"]
 
 [tool.ruff.lint.flake8-type-checking]
 runtime-evaluated-base-classes = ["pydantic.BaseModel", "pydantic_settings.BaseSettings"]

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from proofline.agents.planner import TestPlan
     from proofline.specs import StorySet
+    from proofline.storage.models import BugReport, Failure
 
 _ICON = {Outcome.PASSED: "✅", Outcome.FAILED: "❌", Outcome.ERROR: "⚠️", Outcome.SKIPPED: "⏭️"}
 _CASE_IN_NAME = re.compile(r"test_tc(\d{3})", re.IGNORECASE)
@@ -35,6 +36,8 @@ class ReportData:
     files: list[str] = field(default_factory=list)
     author_failures: dict[str, str] = field(default_factory=dict)
     execution: SandboxResult | None = None
+    failures: list[Failure] = field(default_factory=list)
+    bug_reports: list[BugReport] = field(default_factory=list)
 
 
 def case_id_of(test: CaseResult) -> str | None:
@@ -88,17 +91,15 @@ def render(data: ReportData, stories: StorySet) -> str:
                 results[case_id].append(test)
 
     fails = failures(execution) if execution else []
-    lines += ["", f"## Failures ({len(fails)})", ""]
-    lines.append(
-        "Unconfirmed: each failure is a product bug, a test bug, flakiness or an "
-        "environment problem until triage (reruns, then the Triage Analyst) decides."
-    )
-    lines.append("")
     by_case = {c.id: c for c in plan.cases}
-    for test in fails:
-        case = by_case.get(case_id_of(test) or "")
-        where = f"{case.criterion_id} · {case.title}" if case else "no matching test case"
-        lines.append(f"- **{test.node_id}** ({where})  \n  `{_one_line(test.message)}`")
+    if data.failures:
+        lines += _triage_section(data)
+    else:
+        lines += ["", f"## Failures ({len(fails)})", ""]
+        for test in fails:
+            case = by_case.get(case_id_of(test) or "")
+            where = f"{case.criterion_id} · {case.title}" if case else "no matching test case"
+            lines.append(f"- **{test.node_id}** ({where})  \n  `{_one_line(test.message)}`")
 
     covered = 0
     rows = []
@@ -120,3 +121,40 @@ def render(data: ReportData, stories: StorySet) -> str:
         *rows,
     ]
     return "\n".join(lines) + "\n"
+
+
+_STATUS = {
+    "confirmed": "confirmed",
+    "repaired": "repaired ✅",
+    "needs_human": "**needs a human**",
+    "open": "open",
+    "dismissed": "dismissed",
+}
+
+
+def _triage_section(data: ReportData) -> list[str]:
+    lines = [
+        "",
+        f"## Triage ({len(data.failures)} failures)",
+        "",
+        "Each failure was rerun 3 times before any model looked at it; rules decide "
+        "flakiness and environment problems, the Triage Analyst decides the rest, and "
+        "verdicts below 0.7 confidence go to a human.",
+        "",
+        "| Test | Verdict | Confidence | Decided by | Status | Repairs |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for f in data.failures:
+        confidence = f"{f.confidence:.2f}" if f.confidence is not None else ""
+        lines.append(
+            f"| `{f.node_id}` | {f.verdict or '?'} | {confidence} | {f.decided_by or ''} | "
+            f"{_STATUS.get(f.status, f.status)} | {f.repair_attempts} |"
+        )
+    if data.bug_reports:
+        lines += ["", f"## Bug reports ({len(data.bug_reports)})", ""]
+        for bug in data.bug_reports:
+            link = f" → {bug.issue_url}" if bug.issue_url else ""
+            lines.append(
+                f"- **{bug.title}** ({bug.severity}, {bug.criterion_id or '?'}): {bug.status}{link}"
+            )
+    return lines

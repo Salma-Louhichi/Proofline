@@ -81,7 +81,22 @@ def test_image_and_pytest_args_come_last(tmp_path: Path) -> None:
     req.limits = SandboxLimits(per_test_timeout_s=5)
     cmd = build_docker_command(req, docker="/usr/bin/docker")
     assert cmd[0] == "/usr/bin/docker"
-    assert cmd[-4:] == ["runner:x", "--timeout=5", "-k", "cart"]
+    assert cmd[-5:] == ["runner:x", "--timeout=5", "-k", "cart", "/work/tests"]
+
+
+def test_selected_nodes_replace_the_folder(tmp_path: Path) -> None:
+    req = request(tmp_path, select=["us08/test_a.py::test_x[chromium]"])
+    assert build_docker_command(req)[-1] == "/work/tests/us08/test_a.py::test_x[chromium]"
+
+
+@pytest.mark.parametrize(
+    "node", ["--pdb", "../x.py::t", "us08/test_a.py", "a.py::t; rm -rf /", "/etc/x.py::t"]
+)
+def test_unsafe_selections_are_refused(tmp_path: Path, node: str) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="node id"):
+        request(tmp_path, select=[node])
 
 
 # -- run_in_sandbox with a fake docker binary (see tests/conftest.py) ---------------

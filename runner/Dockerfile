@@ -25,7 +25,8 @@ RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin runner \
 USER 10001:10001
 WORKDIR /work
 
-ENTRYPOINT ["python", "-m", "pytest", "/work/tests", \
+# Test paths (the folder, or selected node ids) are appended by Proofline.
+ENTRYPOINT ["python", "-m", "pytest", \
     "-p", "proofline_sandbox", "-p", "no:cacheprovider", \
     "--import-mode=importlib", "--rootdir=/work/tests", \
     "--junitxml=/artifacts/junit.xml", "-o", "junit_family=xunit2", \

@@ -195,3 +195,45 @@ async def score_suite(
     bugs = [b for b in catalog.bugs if not only or b.id in only]
     results = await asyncio.gather(*(one(b) for b in bugs))
     return BenchScore(suite=str(suite), tests=clean_run.summary.total, clean=clean, bugs=results)
+
+
+async def serve_variant(
+    *, bugs: list[str], bench_dir: Path, alias: str, network: str = "proofline-sandbox"
+) -> str:
+    """Start ShopLite with the given seeded bugs applied, reachable as ``alias`` on the
+    sandbox network (e.g. the ``shoplite-demo`` target). Returns the container name."""
+    catalog = BugCatalog.load(bench_dir / "bugs.yaml")
+    name, tag = f"proofline-{alias}", f"shoplite-bench:{alias}"
+    with tempfile.TemporaryDirectory(prefix=f"proofline-{alias}-") as tmp:
+        copy = Path(tmp) / "app"
+        shutil.copytree(bench_dir / catalog.app, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        for bug_id in bugs:
+            applied = apply_patch(bench_dir / "bugs" / catalog.get(bug_id).patch_name, copy)
+            if applied.returncode != 0:
+                raise RuntimeError(
+                    f"{bug_id} does not apply on top of the others: {applied.stderr}"
+                )
+        await _docker("build", "-q", "-t", tag, str(copy))
+    await _docker("rm", "-f", name, check=False)
+    await _docker(
+        "run",
+        "-d",
+        "--name",
+        name,
+        "--network",
+        network,
+        "--network-alias",
+        alias,
+        "--env",
+        "SHOPLITE_TEST_MODE=1",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--label",
+        f"proofline.bugs={','.join(bugs)}",
+        tag,
+    )
+    await _wait_healthy(name)
+    return name

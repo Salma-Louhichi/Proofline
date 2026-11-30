@@ -106,3 +106,30 @@ Full report: [gpt-5-mini-ui-20-bugs](results/2026-11-30/gpt-5-mini-ui-20-bugs.md
   fixed both: 42 cases, 5 of them UI, all 37 criteria covered.
 - Scoring 21 variants (clean + 20 bugs) took 7 minutes with 3 in parallel; UI
   tests dominate that time.
+
+## 2026-11-30: v0.4.0, triage and bug reports (demo target with 5 seeded bugs)
+
+`shoplite-demo` ran ShopLite with B04, B07, B10, B12 and B16 applied
+(`proofline bench serve`). Prompts as v0.3.0 plus `triage.v1`, `reporter.v1`,
+`author-repair.v1`. One run, $0.139, 6.5 minutes, 40 cases, 37 tests.
+
+| Failure | Verdict | Right? |
+| --- | --- | --- |
+| Wrong login message (B10) | product_bug 0.92 | ✅ |
+| Discount rounding, 10% of 3998 (B07) | product_bug 0.90 | ✅ |
+| Discount rounding, 10% of 1999 (B07) | product_bug 0.92 | ✅ (same bug, second report) |
+| Stock not reduced (B04) | product_bug 0.90 | ✅ |
+| `created_at` test | test_bug 0.90, repaired in 1 attempt | ✅ |
+| "No results" list not empty | product_bug 0.88 | ❌ test bug: the message is itself a list item |
+
+- Triage accuracy 5/6; one self-repair out of one attempted.
+- 5 drafted reports for 3 real bugs: one duplicate and one false report. Both
+  are exactly what gate 2 is for; neither can be filed without a human
+  approving it. The duplicate led to `reporter.v2`, which sees the reports
+  already drafted and merges the same defect into one report (unit-tested; to
+  be measured in the week 6 benchmark).
+- Missed: B12 (the UI redirect test had no failing assertion on this run) and
+  B16 (no test compared page 2 with page 1).
+
+Full report: [gpt-5-mini-triage-demo](results/2026-11-30/gpt-5-mini-triage-demo.md).
+The drafted reports are waiting in the review queue for a human decision.

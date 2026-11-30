@@ -33,11 +33,19 @@ class ToolCallError(RuntimeError):
     pass
 
 
-def stdio_server(module: str, env: Mapping[str, str], cwd: Path) -> StdioServerParameters:
-    """Launch ``python -m <module>`` with a minimal environment (no LLM credentials)."""
-    inherited = {
-        k: v for k, v in os.environ.items() if k in _INHERITED or k.startswith(_INHERITED_PREFIX)
-    }
+def stdio_server(
+    module: str,
+    env: Mapping[str, str],
+    cwd: Path,
+    inherit_prefixes: tuple[str, ...] = (),
+) -> StdioServerParameters:
+    """Launch ``python -m <module>`` with a minimal environment (no LLM credentials).
+
+    ``inherit_prefixes`` lets one specific server receive its own secrets (only
+    tracker-mcp gets ``PROOFLINE_TRACKER_*``, which holds the GitHub token).
+    """
+    prefixes = _INHERITED_PREFIX + inherit_prefixes
+    inherited = {k: v for k, v in os.environ.items() if k in _INHERITED or k.startswith(prefixes)}
     return StdioServerParameters(
         command=sys.executable, args=["-m", module], env={**inherited, **env}, cwd=str(cwd)
     )

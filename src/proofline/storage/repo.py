@@ -20,8 +20,18 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from proofline.orchestrator.states import TERMINAL, RunState, check_transition
-from proofline.storage.models import Base, Run, RunEvent, StoryWork, TestFile, utcnow
+from proofline.orchestrator.states import PARKED, TERMINAL, RunState, check_transition
+from proofline.storage.models import (
+    Approval,
+    Base,
+    BugReport,
+    Failure,
+    Run,
+    RunEvent,
+    StoryWork,
+    TestFile,
+    utcnow,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -153,7 +163,7 @@ class Repository:
         now = utcnow()
         async with self.session() as s:
             query = select(Run.id).where(
-                Run.state.not_in([str(t) for t in TERMINAL]),
+                Run.state.not_in([str(t) for t in TERMINAL | PARKED]),
                 or_(Run.lease_expires_at.is_(None), Run.lease_expires_at < now),
             )
             if run_id is not None:
@@ -178,8 +188,11 @@ class Repository:
                     run = await s.get(Run, candidate, populate_existing=True)
                     assert run is not None
                     kind = "claimed" if run.attempts == 1 else "resumed"
-                    s.add(RunEvent(run_id=candidate, kind=kind,
-                                   detail={"owner": owner, "state": run.state}))  # fmt: skip
+                    s.add(
+                        RunEvent(
+                            run_id=candidate, kind=kind, detail={"owner": owner, "state": run.state}
+                        )
+                    )
                     return run
         return None
 
@@ -242,3 +255,73 @@ class Repository:
                 select(TestFile).where(TestFile.run_id == run_id).order_by(TestFile.path)
             )
             return {f.path: f.content for f in rows}
+
+    async def replace_test_file(self, run_id: str, path: str, content: str) -> None:
+        async with self.session() as s:
+            row = await s.get(TestFile, (run_id, path))
+            if row is None:
+                raise KeyError(path)
+            row.content = content
+
+    # -- triage, bug reports, approvals ------------------------------------------
+
+    async def add_failure(self, run_id: str, **fields: Any) -> Failure:
+        failure = Failure(run_id=run_id, **fields)
+        async with self.session() as s:
+            s.add(failure)
+        return failure
+
+    async def failures(self, run_id: str) -> list[Failure]:
+        async with self.session() as s:
+            rows = await s.scalars(
+                select(Failure).where(Failure.run_id == run_id).order_by(Failure.id)
+            )
+            return list(rows)
+
+    async def update_failure(self, failure_id: int, **fields: Any) -> None:
+        async with self.session() as s:
+            await s.execute(update(Failure).where(Failure.id == failure_id).values(**fields))
+
+    async def add_bug_report(self, run_id: str, **fields: Any) -> BugReport:
+        report = BugReport(run_id=run_id, **fields)
+        async with self.session() as s:
+            s.add(report)
+        return report
+
+    async def bug_reports(self, run_id: str) -> list[BugReport]:
+        async with self.session() as s:
+            rows = await s.scalars(
+                select(BugReport).where(BugReport.run_id == run_id).order_by(BugReport.id)
+            )
+            return list(rows)
+
+    async def get_bug_report(self, report_id: int) -> BugReport:
+        async with self.session() as s:
+            report = await s.get(BugReport, report_id)
+        if report is None:
+            raise KeyError(report_id)
+        return report
+
+    async def update_bug_report(self, report_id: int, **fields: Any) -> None:
+        async with self.session() as s:
+            await s.execute(update(BugReport).where(BugReport.id == report_id).values(**fields))
+
+    async def add_approval(self, run_id: str, **fields: Any) -> Approval:
+        approval = Approval(run_id=run_id, **fields)
+        async with self.session() as s:
+            s.add(approval)
+            s.add(
+                RunEvent(
+                    run_id=run_id,
+                    kind=f"{fields['decision']}d",
+                    detail={k: fields.get(k) for k in ("kind", "item_id", "approver")},
+                )
+            )
+        return approval
+
+    async def approvals(self, run_id: str) -> list[Approval]:
+        async with self.session() as s:
+            rows = await s.scalars(
+                select(Approval).where(Approval.run_id == run_id).order_by(Approval.id)
+            )
+            return list(rows)

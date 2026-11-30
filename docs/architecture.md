@@ -1,6 +1,6 @@
 # Architecture
 
-Status: v0.3.0 (API and UI tests; triage and approvals are on the roadmap).
+Status: v0.4.0 (API and UI tests, triage, repair, bug reports, human approval).
 
 ## Components
 
@@ -21,6 +21,11 @@ flowchart LR
     A -->|stdio MCP| SM[specs-mcp]
     E -->|stdio MCP| RX[runner-mcp<br/>executor mode]
     RM & RX -->|docker run| S[[Sandbox container]]
+    E --> TA[Triage Analyst<br/>Bug Reporter]
+    TA --> LLM
+    H[Human reviewer] -->|review pages / CLI<br/>signs approvals| API
+    E -->|stdio MCP + signed token| TR[tracker-mcp]
+    TR --> GH[(GitHub issues / PR)]
     S -->|internal network only| T[App under test]
 ```
 
@@ -41,29 +46,26 @@ flowchart LR
 stateDiagram-v2
     [*] --> queued: POST /api/runs
     queued --> planning
-    planning --> exploring: plan saved
+    planning --> plan_review: gate 1 (optional)
+    plan_review --> exploring: human approves
+    planning --> exploring
     exploring --> authoring: site map saved (skipped without UI cases)
-    authoring --> executing: every story done or failed
-    executing --> reporting: results saved
-    reporting --> completed
-    queued --> cancelled
-    planning --> cancelled
-    exploring --> cancelled
-    authoring --> cancelled
-    executing --> cancelled
-    planning --> stopped: budget cap
-    exploring --> stopped: budget cap
-    authoring --> stopped: budget cap
-    planning --> failed: unexpected error
-    exploring --> failed
-    authoring --> failed
-    executing --> failed
-    reporting --> failed
+    authoring --> executing
+    executing --> triaging: results saved
+    triaging --> reporting: reruns, verdicts, repairs, bug reports
+    reporting --> awaiting_approval: something to approve
+    reporting --> completed: nothing to approve
+    awaiting_approval --> publishing: every item decided (gate 2)
+    publishing --> published: approved items filed
+    publishing --> closed: everything rejected
     completed --> [*]
-    cancelled --> [*]
-    stopped --> [*]
-    failed --> [*]
+    published --> [*]
+    closed --> [*]
 ```
+
+`plan_review` and `awaiting_approval` are *parked*: no worker holds them, the
+review service moves them on. Any active or parked state can also end in
+`failed`, `cancelled` or `stopped` (budget).
 
 Every transition is checked against this graph (`orchestrator/states.py`) and
 written to `run_events` with the time, the states and the reason.
@@ -91,7 +93,10 @@ $0.083).
 | `runs` | state, frozen config (model, caps, input files), plan, site map, execution result, report, cost by agent, lease, cancel flag |
 | `run_events` | append-only audit trail |
 | `story_work` | authoring status per story and kind (`US-08`, `US-09:ui`): `done` or `failed` |
-| `test_files` | generated modules (path, content); the source of truth for execution |
+| `test_files` | generated modules (path, content); the source of truth for execution and repairs |
+| `failures` | every failing test: reruns, verdict, confidence, who decided, repair attempts |
+| `bug_reports` | drafted reports (title, severity, criterion, Markdown body, attachments), status, issue URL |
+| `approvals` | each human decision, approver, reason, content hash and signed token |
 
 Migrations: Alembic (`proofline db upgrade`). A unit test fails if the models
 and the migrations ever differ.
@@ -101,5 +106,6 @@ and the migrations ever differ.
 | Interface | Commands / routes |
 | --- | --- |
 | CLI | `proofline run`, `worker`, `api`, `runs list`, `runs cancel`, `db upgrade`, `bench check/score/branches`, `sandbox run`, `targets list` |
+| Review | `/review` pages (HTMX), `proofline review show/plan/bug/test-pr/verdict`, `GET /api/runs/{id}/review` and the `.../decision` routes |
 | REST | `POST /api/runs`, `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/results`, `GET /api/runs/{id}/report`, `POST /api/runs/{id}/cancel`, `GET /api/health` |
-| MCP | runner-mcp: `write_test`, `check_tests` (author) / `run_tests` (executor, parallel batches per target); specs-mcp: `search_specs`, `get_story`, `get_openapi`; Playwright MCP (Explorer): navigation, snapshots, clicks, typing, forms |
+| MCP | runner-mcp: `write_test`, `check_tests` (author) / `run_tests` (executor, parallel batches per target); specs-mcp: `search_specs`, `get_story`, `get_openapi`; Playwright MCP (Explorer): navigation, snapshots, clicks, typing, forms; tracker-mcp: `draft_issue`, `open_test_pr` (signed approval required) |

@@ -104,3 +104,62 @@ class TestFile(Base):
     path: Mapped[str] = mapped_column(String(255), primary_key=True)
     story_id: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
+
+
+class Failure(Base):
+    """One failing test and what triage concluded about it."""
+
+    __tablename__ = "failures"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[str] = mapped_column(String(300))
+    case_id: Mapped[str | None] = mapped_column(String(16), default=None)
+    message: Mapped[str | None] = mapped_column(Text, default=None)
+    reruns: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {"outcomes": [...]}
+    # product_bug | test_bug | flaky | environment
+    verdict: Mapped[str | None] = mapped_column(String(20), default=None)
+    confidence: Mapped[float | None] = mapped_column(Float, default=None)
+    summary: Mapped[str | None] = mapped_column(Text, default=None)
+    decided_by: Mapped[str | None] = mapped_column(
+        String(40), default=None
+    )  # rules | analyst | human
+    # open | repaired | confirmed | needs_human | dismissed
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    repair_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class BugReport(Base):
+    __tablename__ = "bug_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    failure_id: Mapped[int | None] = mapped_column(ForeignKey("failures.id"), default=None)
+    title: Mapped[str] = mapped_column(String(200))
+    severity: Mapped[str] = mapped_column(String(10))  # critical | major | minor
+    story_id: Mapped[str | None] = mapped_column(String(16), default=None)
+    criterion_id: Mapped[str | None] = mapped_column(String(16), default=None)
+    body: Mapped[str] = mapped_column(Text)  # Markdown: steps, expected, actual, evidence
+    attachments: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {"files": [...]}
+    # draft | approved | rejected | filed
+    status: Mapped[str] = mapped_column(String(12), default="draft")
+    issue_url: Mapped[str | None] = mapped_column(String(300), default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Approval(Base):
+    """A human decision on one item, with the signed token that proves it."""
+
+    __tablename__ = "approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # plan | issue | test_pr
+    item_id: Mapped[str] = mapped_column(String(40))
+    decision: Mapped[str] = mapped_column(String(10))  # approve | reject
+    approver: Mapped[str] = mapped_column(String(80))
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
+    content_sha256: Mapped[str | None] = mapped_column(String(64), default=None)
+    token: Mapped[str | None] = mapped_column(Text, default=None)
+    decided_at: Mapped[datetime] = mapped_column(default=utcnow)
