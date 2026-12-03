@@ -45,7 +45,8 @@ with the new tag and smoke-tests `/api/health`.
 | Task | How |
 | --- | --- |
 | Start a demo | Actions → deploy → Run workflow with `worker_replicas = 1`; `az postgres flexible-server start -g rg-proofline-dev -n psql-proofline-dev` |
-| End a demo (protect the credit) | Run deploy with `worker_replicas = 0`; `az postgres flexible-server stop -g rg-proofline-dev -n psql-proofline-dev` |
+| End a demo (protect the credit) | Run deploy with `worker_replicas = 0`; `az postgres flexible-server stop -g rg-proofline-dev -n psql-proofline-dev` (Azure restarts a stopped server after 7 days: stop it again) |
+| Before approving a deploy | Start PostgreSQL first: the API runs migrations at start-up and the smoke test fails while the server is stopped |
 | API token | `az keyvault secret show --vault-name kv-proofline-09f615 -n api-token --query value -o tsv` |
 | Rotate a secret | `terraform taint random_password.api_token` (or the secret's source) and apply; Container Apps pick up the new version on the next revision |
 | Logs | Log Analytics `log-proofline-dev`; traces in Application Insights `appi-proofline-dev` |

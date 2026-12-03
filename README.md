@@ -10,7 +10,7 @@ user stories and its OpenAPI spec. It plans the tests, writes and runs API and U
 tests in a sandbox, triages the failures and drafts bug reports, then waits for a
 human to approve before anything is filed or merged.
 
-> **Status: v0.5.0.** Proofline plans tests from user stories and an OpenAPI
+> **Status: v1.0.0.** Proofline plans tests from user stories and an OpenAPI
 > spec (retrieved with hybrid RAG), explores the UI in a sandboxed browser,
 > writes API and Playwright UI tests through MCP tool servers, runs them in a
 > sandbox, triages failures (reruns, rules, an analyst, a repair loop), drafts
@@ -226,6 +226,7 @@ tests/           unit and Docker integration tests
 - [Architecture](docs/architecture.md)
 - [Results](docs/results.md)
 - [Azure setup](docs/azure.md), [runbook](docs/runbook.md), [cost assessment](docs/cost-assessment.md)
+- [Demo script](docs/demo-script.md)
 - [Roadmap](docs/roadmap.md)
 - [Architecture decisions](docs/decisions)
 - [Changelog](CHANGELOG.md)
