@@ -165,6 +165,49 @@ Full table: [bench-full](results/2026-11-30/bench-full.md).
 - Cost: $0.21 to generate the suite (once) plus about $0.003 per variant for
   triage and reports.
 
+## 2026-12-03: ablations
+
+Same benchmark and scoring as the full run above, each with one component
+switched off (`proofline bench run --label … --spec-context none`,
+`--no-explore`, `--max-repairs 0`, `--model gpt-4.1-mini`). One run each.
+
+| Configuration | Bugs found | False reports | Triage accuracy | Coverage | $ per run | Minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Full Proofline (gpt-5-mini, RAG) | 14 / 20 | **3** | 92% | **31 / 37** | **$0.24** | **15** |
+| No RAG (story only, no spec) | 19 / 20 | 45 | 59% | 4 / 37 | $0.80 | 53 |
+| No Explorer (UI tests without a site map) | 13 / 20 | 16 | 58% | 27 / 37 | $0.23 | 28 |
+| No repair loop | 14 / 20 | 5 | 96% | 26 / 37 | $0.36 | 18 |
+| gpt-4.1-mini instead of gpt-5-mini (temperature 0) | 16 / 20 | 37 | 46% | 19 / 37 | $0.40 | 23 |
+
+Full tables: [no-rag](results/2026-12-03/bench-no-rag.md),
+[no-explorer](results/2026-12-03/bench-no-explorer.md),
+[no-repair](results/2026-12-03/bench-no-repair.md),
+[gpt-4.1-mini](results/2026-12-03/bench-gpt-4.1-mini.md).
+
+- **RAG is what makes the reports trustworthy.** Without the spec, the Author
+  guesses paths, payloads and status codes: only 4 of 40 tests passed on the
+  clean app at first run, and the repair loop then rewrote 30 of them against
+  whatever the app did. The suite "detects" 19 bugs because it fails almost
+  everywhere: 45 false reports, triage right 59% of the time, $0.80 and
+  53 minutes. Bugs found alone would rank this configuration first, which is
+  why the benchmark scores false reports and triage next to it.
+- **The Explorer** costs nothing extra overall, because UI tests written
+  without the site map fail on wrong selectors and pay for it in repairs and
+  triage: 16 false reports instead of 3 and twice the time.
+- **The repair loop** does not change bugs found here, but without it 5
+  broken tests stay broken (coverage 26 instead of 31) and two more false
+  reports reach the human. It also costs more: triage spends on failures that
+  repairs would have removed.
+- **gpt-4.1-mini** writes weaker tests (21 of 40 valid at first run against
+  34 of 41 for gpt-5-mini) and a weaker triage: 37 false reports, 46% of
+  verdicts right. Like the no-RAG run, more bugs "found" here means more
+  failures everywhere, not better tests. It also costs more per run, because
+  repairs and triage run on many more failures. Two earlier attempts at this
+  ablation failed and exposed real bugs, now fixed: node ids for tests inside
+  classes, and parametrize ids with free text (`[alice@example.com]`), which
+  gpt-5-mini never wrote.
+- Differences of one or two bugs are within run-to-run noise.
+
 ## 2026-11-30: non-LLM baseline, Schemathesis 4.34
 
 `proofline bench baseline`: Schemathesis runs every check (`--checks all`,
