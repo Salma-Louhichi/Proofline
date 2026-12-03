@@ -49,7 +49,9 @@ locals {
     "AzureFrontDoor.FirstParty"   = ["443"]
     "AzureActiveDirectory"        = ["443"]
     "AzureMonitor"                = ["443"]
-    "AzureKeyVault"               = ["443"]
+    # Starting the runner job is an ARM call (Microsoft.App/jobs/start).
+    "AzureResourceManager" = ["443"]
+    "AzureKeyVault"        = ["443"]
     # Azure OpenAI endpoints resolve into CognitiveServicesManagement, not
     # CognitiveServicesFrontend.
     "CognitiveServicesManagement" = ["443"]
