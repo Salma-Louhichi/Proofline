@@ -55,7 +55,8 @@ class OpenAICompatibleClient:
         self.temperature = temperature
         self.reasoning_effort = reasoning_effort
         self.max_output_tokens = max_output_tokens
-        self._sdk = sdk or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=3)
+        # Rate limits (429) are retried with the SDK's backoff; 8 attempts ride out a busy minute.
+        self._sdk = sdk or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=8)
 
     async def complete(
         self,

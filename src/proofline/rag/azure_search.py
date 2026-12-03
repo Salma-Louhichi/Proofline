@@ -43,6 +43,9 @@ class AzureSearchStore:
                     "name": "vector",
                     "type": "Collection(Edm.Single)",
                     "searchable": True,
+                    # Vector fields are not retrievable by default; export() reads them
+                    # back to hand specs-mcp a file copy of the index.
+                    "retrievable": True,
                     "dimensions": dims,
                     "vectorSearchProfile": "default",
                 },

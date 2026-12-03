@@ -26,6 +26,8 @@ module "network" {
   source              = "../../modules/network"
   prefix              = local.prefix
   location            = var.location
+  postgres_location   = var.postgres_location
+  pinned_hosts        = [trimprefix(module.ai.search_endpoint, "https://")]
   resource_group_name = azurerm_resource_group.this.name
   tags                = local.tags
 }
@@ -48,7 +50,7 @@ module "ai" {
   openai_name         = "oai-proofline-${var.suffix}"
   deployments = {
     "gpt-5-mini"             = { version = "2025-08-07", capacity = 200 }
-    "gpt-4.1-mini"           = { version = "2025-04-14", capacity = 100 }
+    "gpt-4.1-mini"           = { version = "2025-04-14", capacity = 200 }
     "text-embedding-3-small" = { version = "1", capacity = 100 }
   }
   tags = local.tags

@@ -50,7 +50,9 @@ async def test_round_trip() -> None:
     await store.upsert("specs-1", chunks, [[1.0, 0.0], [0.0, 1.0]])
     assert await store.exists("specs-1")
     put = next(entry for entry in log if entry[0] == "PUT")
-    assert put[2]["fields"][-1]["dimensions"] == 2
+    vector_field = put[2]["fields"][-1]
+    assert vector_field["dimensions"] == 2
+    assert vector_field["retrievable"] is True  # export() selects it
     hits = await store.search("specs-1", [1.0, 0.0], 3, kind="operation")
     assert [c.id for _, c in hits] == ["POST /api/cart/items"]
     search = [entry for entry in log if entry[1].endswith("/docs/search")][-1][2]

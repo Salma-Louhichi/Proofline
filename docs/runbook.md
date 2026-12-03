@@ -39,7 +39,7 @@ terraform apply -var subscription_id=<id>          # first pass: placeholder ima
 ```
 
 Then every merge to `main` runs `deploy.yml`: it waits for an approval on the
-`dev` environment, builds the three images in the registry, applies Terraform
+`dev` environment, builds the three images, pushes them to the registry, applies Terraform
 with the new tag and smoke-tests `/api/health`.
 
 | Task | How |
@@ -60,7 +60,9 @@ with the new tag and smoke-tests `/api/health`.
 | Run `failed` | the `error` event's traceback | Fix the cause and create a new run; failed runs are not retried automatically |
 | Leftover sandbox containers | `docker ps --filter label=proofline.run=true` | `docker rm -f` them; the worker removes them after cancel or shutdown |
 | `tracker-mcp` refuses to publish | the error says why (expired, changed, forged) | Re-approve in the review UI; approvals expire after 7 days |
-| Azure runner job never reports | job execution logs in Log Analytics | Check the sandbox NSG allows the control environment's IP on 443 |
+| Azure runner job never reports | job execution logs in Log Analytics | Check the job can reach the API's internal endpoint and the run's token has not been rotated |
+| Container App stuck with `ImagePullFailure: unauthorized` | the revision's system logs | The NSG must allow `AzureContainerRegistry` and `Storage.<region>` on 443; AcrPull on the app's identity |
+| API or worker startup probe fails with `TimeoutError` from asyncpg | `az postgres flexible-server show ... --query state` | Start PostgreSQL if stopped; the NSG must allow `AzureCloud.<postgres region>` on 5432 |
 
 ## Teardown
 

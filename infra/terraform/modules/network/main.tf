@@ -27,19 +27,45 @@ resource "azurerm_subnet" "control" {
 }
 
 locals {
-  # Service tag → ports. Platform (image pulls, identity, logs) and the Azure
-  # services Proofline calls: OpenAI, AI Search, Key Vault, PostgreSQL.
-  allowed = {
-    "AzureContainerRegistry"     = ["443"]
-    "MicrosoftContainerRegistry" = ["443"]
-    "AzureFrontDoor.FirstParty"  = ["443"]
-    "AzureActiveDirectory"       = ["443"]
-    "AzureMonitor"               = ["443"]
-    "AzureKeyVault"              = ["443"]
-    "CognitiveServicesFrontend"  = ["443"]
-    "AzureCognitiveSearch"       = ["443"]
-    "Sql"                        = ["5432"]
+  # Regional service tags are written in Pascal case (Storage.FranceCentral).
+  region_tags = {
+    francecentral  = "FranceCentral"
+    spaincentral   = "SpainCentral"
+    belgiumcentral = "BelgiumCentral"
+    polandcentral  = "PolandCentral"
+    austriaeast    = "AustriaEast"
   }
+  region_tag   = local.region_tags[var.location]
+  postgres_tag = local.region_tags[var.postgres_location]
+
+  # Service tag → ports. Platform (image pulls, identity, logs) and the Azure
+  # services Proofline calls: OpenAI, Key Vault, PostgreSQL (AI Search is pinned below).
+  # Registry layers are served from Blob Storage in the registry's region, so
+  # pulls need the regional Storage tag as well as AzureContainerRegistry.
+  allowed = {
+    "AzureContainerRegistry"      = ["443"]
+    "Storage.${local.region_tag}" = ["443"]
+    "MicrosoftContainerRegistry"  = ["443"]
+    "AzureFrontDoor.FirstParty"   = ["443"]
+    "AzureActiveDirectory"        = ["443"]
+    "AzureMonitor"                = ["443"]
+    "AzureKeyVault"               = ["443"]
+    # Azure OpenAI endpoints resolve into CognitiveServicesManagement, not
+    # CognitiveServicesFrontend.
+    "CognitiveServicesManagement" = ["443"]
+    # PostgreSQL Flexible Server addresses are not in the Sql tag, only in the
+    # region's AzureCloud range: allowed on 5432 alone.
+    "AzureCloud.${local.postgres_tag}" = ["5432"]
+  }
+}
+
+data "dns_a_record_set" "pinned" {
+  for_each = toset(var.pinned_hosts)
+  host     = each.value
+}
+
+locals {
+  pinned_addresses = sort(distinct(flatten([for r in data.dns_a_record_set.pinned : r.addrs])))
 }
 
 resource "azurerm_network_security_group" "control" {
@@ -72,6 +98,24 @@ resource "azurerm_network_security_group" "control" {
       source_port_range          = "*"
       destination_address_prefix = security_rule.key
       destination_port_ranges    = local.allowed[security_rule.key]
+    }
+  }
+
+  # Services with no service tag of their own (AI Search endpoints sit only in
+  # the region's AzureCloud range): their current addresses, resolved on every
+  # apply, rather than every Azure host in the region.
+  dynamic "security_rule" {
+    for_each = length(local.pinned_addresses) > 0 ? [1] : []
+    content {
+      name                         = "allow-pinned-hosts"
+      priority                     = 300
+      direction                    = "Outbound"
+      access                       = "Allow"
+      protocol                     = "Tcp"
+      source_address_prefix        = "*"
+      source_port_range            = "*"
+      destination_address_prefixes = local.pinned_addresses
+      destination_port_range       = "443"
     }
   }
 

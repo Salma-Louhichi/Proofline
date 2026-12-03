@@ -23,3 +23,5 @@ generated_tests/
 *.tfstate.*
 infra/terraform/envs/*/dev.tfvars
 crash.log
+infra/terraform/envs/*/tfplan
+*.tfplan

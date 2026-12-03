@@ -38,11 +38,16 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Build and push images (ACR builds them natively for linux/amd64)
+      - name: Build and push images
+        # ACR Tasks are not permitted on this subscription, so images are built on the
+        # (amd64) runner and pushed with an Entra ID token from the OIDC login.
         run: |
-          az acr build -r "$REGISTRY" -t "proofline:${{ github.sha }}" -f Dockerfile . --no-logs
-          az acr build -r "$REGISTRY" -t "proofline-runner:${{ github.sha }}" -f runner/Dockerfile . --no-logs
-          az acr build -r "$REGISTRY" -t "shoplite:${{ github.sha }}" benchmark/shoplite --no-logs
+          az acr login -n "$REGISTRY"
+          r="$REGISTRY.azurecr.io"
+          docker build -t "$r/proofline:${{ github.sha }}" .
+          docker build -t "$r/proofline-runner:${{ github.sha }}" -f runner/Dockerfile .
+          docker build -t "$r/shoplite:${{ github.sha }}" benchmark/shoplite
+          for image in proofline proofline-runner shoplite; do docker push "$r/$image:${{ github.sha }}"; done
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.17.2

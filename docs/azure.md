@@ -13,7 +13,7 @@ signs in as.
 | Resource group | `rg-proofline-dev` | metadata in Sweden Central | Deleting it stops all costs |
 | Container Apps environment | `cae-proofline-dev-control` | France Central | The only one the subscription allows: API (public HTTPS ingress), worker, ShopLite (internal ingress), runner job; VNet `10.40.0.0/24`, NSG allows only Azure service tags out |
 | Container Apps Job | `caj-proofline-dev-runner` | France Central | One execution per test batch (ADR-012) |
-| Container Registry | `crproofline09f615` | France Central | Basic; images built by `az acr build` in CI |
+| Container Registry | `crproofline09f615` | France Central | Basic; images built with `docker build` in CI and pushed with an Entra ID token (ACR Tasks are not permitted) |
 | PostgreSQL Flexible Server | `psql-proofline-dev` | Spain Central | B1ms, PostgreSQL 16; stop it between demos |
 | Azure OpenAI | `oai-proofline-09f615` | France Central | `gpt-5-mini`, `gpt-4.1-mini`, `text-embedding-3-small` (Global Standard) |
 | Azure AI Search | `srch-proofline-dev-09f615` | France Central | Free tier; RAG index |
@@ -42,6 +42,17 @@ signs in as.
   works with the standard OpenAI SDK; the model name is the deployment name.
 - **No account keys on storage** requires `storage_use_azuread = true` in the
   azurerm provider.
+- **Pulling from a registry behind an NSG needs the regional `Storage` tag.**
+  `AzureContainerRegistry` covers the registry's API, but image layers are
+  downloaded from Blob Storage in the registry's region; without
+  `Storage.FranceCentral` every pull failed with a misleading
+  `ImagePullFailure: unauthorized`.
+- **PostgreSQL Flexible Server is not in the `Sql` service tag.** Its public
+  address belongs only to the region's `AzureCloud` range, so the NSG allows
+  `AzureCloud.SpainCentral` on port 5432 and nothing else.
+- **ACR Tasks are not permitted** on the subscription (`az acr build` fails), so
+  images are built with Docker (locally with `buildx --platform linux/amd64`, or
+  on the amd64 GitHub runner) and pushed after `az acr login`.
 - **No app registration needed for OIDC.** A user-assigned managed identity
   with federated credentials (`environment:dev`, `ref:refs/heads/main`,
   `pull_request`) works where a school tenant restricts app registrations.

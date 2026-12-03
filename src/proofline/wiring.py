@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -23,15 +24,31 @@ if TYPE_CHECKING:
     from proofline.llm.budget import Budget
 
 
+_REASONING_MODEL = re.compile(r"^(?:[\w.-]+/)?(?:gpt-5|o\d)", re.IGNORECASE)
+
+
+def sampling(model: str, settings: Settings) -> tuple[float | None, str | None]:
+    """Temperature and reasoning effort for `model`.
+
+    A run can override the configured model, so the parameters follow the model
+    actually used: reasoning models (gpt-5 family, o-series) reject a temperature,
+    and the others reject a reasoning effort.
+    """
+    if _REASONING_MODEL.match(model):
+        return None, settings.llm_reasoning_effort
+    return settings.llm_temperature, None
+
+
 def llm_factory(settings: Settings) -> Any:
     def build(budget: Budget, config: dict[str, Any]) -> LLMClient:
+        temperature, effort = sampling(config["model"], settings)
         return OpenAICompatibleClient(
             base_url=settings.llm_base_url,
             api_key=settings.llm_api_key.get_secret_value(),
             model=config["model"],
             budget=budget,
-            temperature=settings.llm_temperature,
-            reasoning_effort=settings.llm_reasoning_effort,
+            temperature=temperature,
+            reasoning_effort=effort,
             max_output_tokens=settings.llm_max_output_tokens,
         )
 
