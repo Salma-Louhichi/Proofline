@@ -43,7 +43,7 @@ from proofline.rag.chunks import Chunk, build_chunks, corpus_key
 from proofline.rag.search import HybridSearch
 from proofline.rag.store import JsonFileStore
 from proofline.report import ReportData, case_id_of, failures, render
-from proofline.runner.models import CaseResult, Outcome, SandboxResult
+from proofline.runner.models import CaseResult, Outcome, SandboxResult, is_safe_node
 from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
 from proofline.storage.models import utcnow
 from proofline.telemetry import tracer
@@ -632,7 +632,13 @@ class Engine:
 
     async def _rerun(self, run: Run, need: list[Failure], by_node: dict[str, CaseResult]) -> None:
         """Rerun every new failure RERUNS times, all in one sandbox batch per round."""
-        nodes = {f.node_id: by_node[f.node_id].pytest_node for f in need if f.node_id in by_node}
+        # A node id the sandbox refuses to select is triaged without reruns rather
+        # than failing the whole run.
+        nodes = {
+            f.node_id: by_node[f.node_id].pytest_node
+            for f in need
+            if f.node_id in by_node and is_safe_node(by_node[f.node_id].pytest_node)
+        }
         if not nodes:
             return
         suite = await self._materialize_suite(run)
@@ -778,6 +784,8 @@ class Engine:
         repaired = (workspace / filename).read_text(encoding="utf-8")
         await self.repo.replace_test_file(run.id, module, repaired)
         suite = await self._materialize_suite(run)
+        if not is_safe_node(case.pytest_node):
+            return None
         result = await self._run_suite(run, suite, [case.pytest_node], label="repair-check")
         return next((c for c in result.cases if c.node_id == failure.node_id), None)
 

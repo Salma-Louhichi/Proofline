@@ -17,13 +17,16 @@ class Outcome(StrEnum):
 
 
 _NODE = re.compile(
-    r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.py(::Test[A-Za-z0-9_]*)?::[A-Za-z0-9_]+(\[[A-Za-z0-9_.-]+\])?$"
+    # Parametrize ids are free text (emails, spaces, symbols); node ids reach
+    # docker as separate argv entries, never through a shell.
+    r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.py(::Test[A-Za-z0-9_]*)?::[A-Za-z0-9_]+(\[[^\]\x00-\x1f]+\])?$"
 )
 
 
 def is_safe_node(node: str) -> bool:
     """A pytest node id with no option-like or path-escaping parts."""
-    return bool(_NODE.match(node)) and ".." not in node and not node.startswith("-")
+    path = node.split("::", 1)[0]
+    return bool(_NODE.match(node)) and ".." not in path and not node.startswith("-")
 
 
 class CaseResult(BaseModel):
