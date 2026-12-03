@@ -161,3 +161,28 @@ def test_pack_includes_only_python_files(tmp_path: Path) -> None:
     with tarfile.open(fileobj=io.BytesIO(pack(tmp_path)), mode="r:gz") as tar:
         names = tar.getnames()
     assert names == ["a/test_x.py"]
+
+
+async def test_default_credential_is_the_sync_one_run_in_a_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+    from types import SimpleNamespace
+
+    import azure.identity
+
+    from proofline.runner.aca import AcaSandbox
+
+    threads: list[str] = []
+
+    class SyncCredential:
+        def get_token(self, scope: str) -> SimpleNamespace:
+            threads.append(threading.current_thread().name)
+            assert scope == "https://management.azure.com/.default"
+            return SimpleNamespace(token="arm-token")
+
+    monkeypatch.setattr(azure.identity, "DefaultAzureCredential", SyncCredential)
+    sandbox = AcaSandbox(api_url="http://api", sandbox_token="t", job_id="/j", image="i")
+    assert await sandbox._arm_bearer() == "arm-token"
+    assert threads == [threads[0]]
+    assert threads[0] != threading.main_thread().name

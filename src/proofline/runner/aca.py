@@ -60,9 +60,17 @@ class AcaSandbox:
 
     async def _arm_bearer(self) -> str:
         if self._arm_token is None:
-            from azure.identity.aio import DefaultAzureCredential
+            # The synchronous credential uses requests (already installed with
+            # azure-core); the async one would need aiohttp just for this call.
+            from azure.identity import DefaultAzureCredential
 
-            self._arm_token = DefaultAzureCredential()
+            credential = DefaultAzureCredential()
+
+            class _Threaded:
+                async def get_token(self, scope: str) -> Any:
+                    return await asyncio.to_thread(credential.get_token, scope)
+
+            self._arm_token = _Threaded()
         token = await self._arm_token.get_token(f"{ARM}/.default")
         return str(token.token)
 
