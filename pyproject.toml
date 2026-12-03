@@ -1,6 +1,6 @@
 [project]
 name = "proofline-qa"
-version = "0.5.0"
+version = "1.0.0"
 description = "A team of QA agents that turns user stories and an OpenAPI spec into executed test suites and triaged, human-approved bug reports."
 readme = "README.md"
 license = "MIT"

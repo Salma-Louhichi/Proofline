@@ -6,6 +6,32 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
+The nine-week plan, complete.
+
+### Added
+
+- First full run on Azure, recorded in `docs/results.md`: 41 tests through 85
+  Container Apps Job executions, no false bug report, $0.29.
+- `docs/demo-script.md` (the 3-minute demo), an Azure deployment section in
+  `docs/architecture.md`, ablation costs in `docs/cost-assessment.md`.
+
+### Changed
+
+- The worker's identity starts runner jobs as *Container Apps Jobs Operator*
+  on the job only (was Contributor).
+- The runner job works in private temporary directories; paths sent to it are
+  relative to the suite.
+- Third-party GitHub Actions are pinned by commit; write permissions are
+  granted per job.
+
+### Not done
+
+- The demo video and README GIF need a person at the screen; the script is
+  ready.
+- A second benchmark application was cut (PRD cut order).
+
 ## [0.5.0] - 2026-12-03
 
 RAG, tracing, the full benchmark, and Azure.
@@ -178,7 +204,8 @@ with cost. gpt-5-mini found 8 of 8 seeded bugs for $0.09 per run.
   pre-commit, GitHub Actions CI, pip-audit, gitleaks.
 - Docs: PRD, security model, roadmap, ADR-001 to ADR-003.
 
-[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v1.0.0
 [0.5.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.3.0

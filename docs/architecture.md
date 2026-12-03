@@ -1,6 +1,6 @@
 # Architecture
 
-Status: v0.5.0 (API and UI tests, RAG, triage, repair, bug reports, human approval, tracing, benchmark).
+Status: v1.0.0 (API and UI tests, RAG, triage, repair, bug reports, human approval, tracing, benchmark, Azure).
 
 ## Components
 
@@ -138,3 +138,32 @@ Locally the spans go to Jaeger (`http://localhost:16686`, OTLP on :4318); on
 Azure to Application Insights. Summing `proofline.cost_usd` by
 `proofline.agent` gives the cost split per agent; by `proofline.run_id`, the
 cost per run.
+
+## Deployment on Azure
+
+```mermaid
+flowchart LR
+    GH[GitHub Actions<br/>OIDC, no secret] -->|terraform apply<br/>after approval| RG
+    subgraph RG[rg-proofline-dev]
+      subgraph CAE[Container Apps environment, subnet with egress allowlist]
+        API[API<br/>public HTTPS] --- W[Worker]
+        W -->|ARM: start job| J[[Runner job<br/>one execution per batch]]
+        J -->|internal ingress| SL[ShopLite]
+        J -->|suite in, results out<br/>one-off token| API
+      end
+      W --> OAI[(Azure OpenAI)]
+      W --> SR[(AI Search)]
+      API & W --> PG[(PostgreSQL)]
+      API & W --> KV[(Key Vault)]
+      API & W -.traces.-> AI[(App Insights)]
+    end
+```
+
+On Azure the worker has no Docker. runner-mcp packs the suite, uploads it to
+the API with the sandbox token, and starts an execution of the runner job
+through Azure Resource Manager (managed identity, *Container Apps Jobs
+Operator* on that job only). The job downloads the suite with a one-off token,
+runs pytest with the same guard plugin, and posts JUnit, the log and the
+network violations back; the worker polls the API for the result. The subnet's
+NSG allows only the Azure services Proofline uses (ADR-012,
+[azure.md](azure.md)).

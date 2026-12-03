@@ -259,3 +259,29 @@ request with 503. Full pipeline, gpt-5-mini, $0.27, 18 minutes.
   says more than 10 units is a 409 conflict, but `PATCH /api/cart/items/{id}`
   validates `quantity ≤ 10` in its schema and answers 422. Whether that is a
   bug or a spec ambiguity is exactly the decision gate 2 leaves to a human.
+
+## 2026-12-03: first full run on Azure
+
+Run `20261203-223232-49a493`, started through the public API of the Azure
+deployment (`POST /api/runs`, target `shoplite`, exploration off because the
+Playwright MCP container needs Docker). Every test batch ran as an execution of
+the Container Apps Job; the worker reached Azure OpenAI, AI Search, PostgreSQL
+and Key Vault through the subnet's egress allowlist.
+
+| Run | Tests | Failed at first | Bug reports (clean app) | LLM calls | Job executions | $ | Minutes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Azure, gpt-5-mini, RAG on AI Search | 41 | 26 | 0 | 206 | 85 | $0.29 | 56 |
+
+- Cost by agent: repair $0.14, author $0.07, triage $0.06, UI author $0.01,
+  planner $0.01.
+- 26 first-run failures, mostly tests expecting `200` from the reset endpoint
+  that answers `204`: all were triaged as test bugs and none became a report.
+  Without the site map the Explorer gives, more tests start wrong than locally
+  (15 of 41 passed at first run against 34 of 41), and repairs dominate the
+  cost.
+- Time: a job execution takes 32 s at the median (26–105 s, start-up
+  included), and reruns, repair attempts and repair checks each need one, one
+  after the other: triage took 48 of the 56 minutes. Batching repair checks,
+  or a warm runner, would be the next optimisation.
+- Getting here took seven fixes, each found by running for real and listed in
+  the [changelog](../CHANGELOG.md) under 0.5.0.

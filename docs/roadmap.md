@@ -81,6 +81,7 @@ Done when: a run started through the Azure API completes on Azure. See
 
 ## Week 9 (26–31 Jan): documents, polish and demo
 
-- [ ] `architecture.md`, `cost-assessment.md`, `runbook.md`, 8–10 ADRs
-- [ ] README with headline numbers, 3-command quickstart, known limitations
-- [ ] 3-minute demo video; tag v1.0.0; scale Azure down
+- [x] `architecture.md`, `cost-assessment.md`, `runbook.md`, 13 ADRs
+- [x] README with headline numbers, 3-command quickstart, known limitations
+- [x] Demo script ([demo-script.md](demo-script.md)); tag v1.0.0; scale Azure down
+- [ ] Record the 3-minute video and the README GIF (needs a person at the screen)
