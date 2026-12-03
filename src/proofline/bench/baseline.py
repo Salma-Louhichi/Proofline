@@ -76,7 +76,8 @@ class BaselineResult(BaseModel):
 
 
 async def run_schemathesis(alias: str, spec: Path, network: str) -> list[str]:
-    url = f"http://{alias}:8000"  # NOSONAR: container on the internal benchmark network
+    # Plain HTTP: a container on the internal benchmark network.
+    url = f"http://{alias}:8000"  # NOSONAR
     token = (
         (
             await _docker(

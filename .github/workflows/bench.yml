@@ -45,7 +45,7 @@ jobs:
       - name: Build images
         run: |
           # compose requires these to be set; the benchmark never starts the services
-          export PROOFLINE_API_TOKEN="$(openssl rand -hex 16)" POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+          for name in PROOFLINE_API_TOKEN POSTGRES_PASSWORD; do export "$name=$(openssl rand -hex 16)"; done
           docker compose build shoplite && docker compose --profile build-only build runner
       - name: Network
         run: docker network create --internal proofline-sandbox

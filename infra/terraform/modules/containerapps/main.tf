@@ -243,7 +243,7 @@ resource "azurerm_container_app" "shoplite" {
 
   # Internal ingress for the app under test; generated tests are its clients and
   # carry no certificates.
-  ingress { # NOSONAR
+  ingress {                  # NOSONAR
     external_enabled = false # reachable only inside the sandbox environment
     target_port      = var.image_tag == "" ? 80 : 8000
     traffic_weight {
