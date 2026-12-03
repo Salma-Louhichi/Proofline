@@ -9,7 +9,7 @@ resource "azurerm_key_vault" "this" {
   tenant_id                  = data.azurerm_client_config.current.tenant_id
   sku_name                   = "standard"
   rbac_authorization_enabled = true
-  purge_protection_enabled   = false # dev: allow a clean teardown
+  purge_protection_enabled   = false # NOSONAR: dev; `terraform destroy` must free the name (secrets are regenerated)
   soft_delete_retention_days = 7
   tags                       = var.tags
 }

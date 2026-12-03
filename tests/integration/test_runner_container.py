@@ -371,7 +371,7 @@ async def test_remote_runner_entry_point_round_trip(repo_root: Path, tmp_path: P
                 "-e",
                 "PROOFLINE_ALLOWED_HOSTS=nothing:1",
                 "-e",
-                'PROOFLINE_PYTEST_ARGS=["/tmp/suite"]',
+                'PROOFLINE_PYTEST_ARGS=["."]',
                 "--entrypoint",
                 "python",
                 "proofline-runner:dev",

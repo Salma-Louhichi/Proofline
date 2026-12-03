@@ -75,7 +75,7 @@ class AcaSandbox:
         return str(token.token)
 
     def _pytest_args(self, request: SandboxRequest) -> list[str]:
-        paths = [f"/tmp/suite/{n}" for n in request.select] or ["/tmp/suite"]  # noqa: S108
+        paths = list(request.select) or ["."]  # relative to the suite; pytest runs inside it
         return [f"--timeout={request.limits.per_test_timeout_s}", *request.pytest_args, *paths]
 
     async def __call__(self, request: SandboxRequest) -> SandboxResult:

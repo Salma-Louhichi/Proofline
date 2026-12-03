@@ -9,8 +9,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
-  pull-requests: write
 
 env:
   ARM_USE_OIDC: "true"
@@ -25,15 +23,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
       - run: terraform fmt -check -recursive infra/terraform
       - working-directory: infra/terraform/envs/dev
         run: terraform init -backend=false -input=false && terraform validate
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: checkov (Terraform and Bicep)
-        run: uvx --from checkov==3.4.12 checkov -d infra --framework terraform bicep --config-file infra/.checkov.yaml --quiet
+        run: uvx --no-build --from checkov==3.4.12 checkov -d infra --framework terraform bicep --config-file infra/.checkov.yaml --quiet
       - name: bicep build
         run: az bicep build --file infra/bicep/runner-job.bicep --stdout > /dev/null
 
@@ -41,9 +39,13 @@ jobs:
     name: terraform plan (comment)
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC → Azure for the plan
+      pull-requests: write # the plan comment
     steps:
       - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
           terraform_wrapper: false

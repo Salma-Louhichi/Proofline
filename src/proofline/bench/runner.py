@@ -137,7 +137,7 @@ def _register(app: App, alias: str) -> Target:
         {
             "name": alias,
             "owner": "benchmark",
-            "base_url": f"http://{alias}:8000",
+            "base_url": f"http://{alias}:8000",  # NOSONAR: internal benchmark network
             "test_env": True,
             "stories": app.registry.get("shoplite").stories,
             "openapi": app.registry.get("shoplite").openapi,

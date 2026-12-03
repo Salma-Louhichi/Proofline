@@ -38,13 +38,13 @@ param tags object = {
 resource runner 'Microsoft.App/jobs@2024-03-01' = {
   name: name
   location: location
-  tags: tags
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
       '${identityId}': {}
     }
   }
+  tags: tags
   properties: {
     environmentId: environmentId
     workloadProfileName: 'Consumption'

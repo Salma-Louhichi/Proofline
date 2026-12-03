@@ -117,7 +117,7 @@ async def test_aca_sandbox_round_trip(api: tuple[Any, App], tmp_path: Path) -> N
     assert result.exit_code == 0
     env = {e["name"]: e["value"] for e in started[0]["containers"][0]["env"]}
     assert env["PROOFLINE_ALLOWED_HOSTS"] == "shoplite:80"
-    assert json.loads(env["PROOFLINE_PYTEST_ARGS"])[-1] == "/tmp/suite/us08/test_a.py::test_tc001_x"
+    assert json.loads(env["PROOFLINE_PYTEST_ARGS"])[-1] == "us08/test_a.py::test_tc001_x"
     assert started[0]["containers"][0]["command"] == ["python", "/opt/proofline/remote_runner.py"]
     assert (tmp_path / "art" / "junit.xml").read_text() == JUNIT
 

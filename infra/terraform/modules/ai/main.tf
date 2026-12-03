@@ -1,6 +1,9 @@
 # Azure OpenAI (models) and Azure AI Search (RAG index).
 
-resource "azurerm_cognitive_account" "openai" {
+# Public endpoint, key and Entra ID auth: private endpoints cost more than the
+# whole monthly budget, and local runs call the same deployments. No managed
+# identity: the account calls no other service. (ADR-012, docs/cost-assessment.md)
+resource "azurerm_cognitive_account" "openai" { # NOSONAR
   name                  = var.openai_name
   location              = var.location
   resource_group_name   = var.resource_group_name
@@ -31,7 +34,9 @@ resource "azurerm_cognitive_deployment" "models" {
   }
 }
 
-resource "azurerm_search_service" "this" {
+# Free tier: no private endpoint and no IP firewall; the index holds only the
+# public benchmark specs. No managed identity: it pulls from no data source.
+resource "azurerm_search_service" "this" { # NOSONAR
   name                = "srch-${var.prefix}"
   location            = var.location
   resource_group_name = var.resource_group_name

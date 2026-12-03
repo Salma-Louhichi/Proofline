@@ -39,7 +39,8 @@ resource "azurerm_postgresql_flexible_server_database" "proofline" {
   collation = "en_US.utf8"
 }
 
-resource "azurerm_storage_account" "artifacts" {
+# No managed identity: the account calls no other service (no CMK, no export).
+resource "azurerm_storage_account" "artifacts" { # NOSONAR
   name                            = var.storage_account_name
   location                        = var.location
   resource_group_name             = var.resource_group_name

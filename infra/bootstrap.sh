@@ -27,15 +27,16 @@ echo "== GitHub OIDC identity"
 az identity create -n id-proofline-github -g "$RG" -l "$LOC" -o none
 GH_PRINCIPAL=$(az identity show -n id-proofline-github -g "$RG" --query principalId -o tsv)
 GH_CLIENT=$(az identity show -n id-proofline-github -g "$RG" --query clientId -o tsv)
-az identity federated-credential create --name github-dev --identity-name id-proofline-github \
-  -g "$RG" --issuer https://token.actions.githubusercontent.com \
-  --subject "repo:${REPO}:environment:dev" --audiences api://AzureADTokenExchange -o none 2>/dev/null || true
-az identity federated-credential create --name github-main --identity-name id-proofline-github \
-  -g "$RG" --issuer https://token.actions.githubusercontent.com \
-  --subject "repo:${REPO}:ref:refs/heads/main" --audiences api://AzureADTokenExchange -o none 2>/dev/null || true
-az identity federated-credential create --name github-pr --identity-name id-proofline-github \
-  -g "$RG" --issuer https://token.actions.githubusercontent.com \
-  --subject "repo:${REPO}:pull_request" --audiences api://AzureADTokenExchange -o none 2>/dev/null || true
+# GitHub's OIDC subject names the owner and repository with their immutable ids
+# (repo:<owner>@<id>/<repo>@<id>:...), so a rename cannot hijack the trust.
+SUBJECT_REPO=$(gh api "repos/${REPO}" --jq '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"')
+for cred in "github-dev:environment:dev" "github-main:ref:refs/heads/main" "github-pr:pull_request"; do
+  name=${cred%%:*}
+  subject="repo:${SUBJECT_REPO}:${cred#*:}"
+  az identity federated-credential create --name "$name" --identity-name id-proofline-github \
+    -g "$RG" --issuer https://token.actions.githubusercontent.com \
+    --subject "$subject" --audiences api://AzureADTokenExchange -o none
+done
 for role in "Contributor" "Role Based Access Control Administrator"; do
   az role assignment create --assignee-object-id "$GH_PRINCIPAL" --assignee-principal-type ServicePrincipal \
     --role "$role" --scope "$RG_ID" -o none 2>/dev/null || true

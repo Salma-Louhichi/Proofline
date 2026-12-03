@@ -13,11 +13,10 @@ import os
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 from pathlib import Path
 
-SUITE = Path("/tmp/suite")  # noqa: S108
-ARTIFACTS = Path("/tmp/artifacts")  # noqa: S108
 BATCH_TIMEOUT_S = 600
 
 
@@ -33,11 +32,15 @@ def _request(url: str, data: bytes | None = None) -> bytes:
 
 def main() -> int:
     archive = _request(os.environ["PROOFLINE_SUITE_URL"])
-    SUITE.mkdir(parents=True, exist_ok=True)
-    ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    # Private (mode 700) directories; pytest runs inside the suite, so the paths
+    # Proofline sends (test folders, node ids) are relative to it.
+    work = Path(tempfile.mkdtemp(prefix="proofline-"))
+    suite, artifacts = work / "suite", work / "artifacts"
+    suite.mkdir()
+    artifacts.mkdir()
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
-        tar.extractall(SUITE, filter="data")  # "data" refuses absolute paths and links
-    os.environ["PROOFLINE_VIOLATIONS_FILE"] = str(ARTIFACTS / "violations.jsonl")
+        tar.extractall(suite, filter="data")  # "data" refuses absolute paths and links
+    os.environ["PROOFLINE_VIOLATIONS_FILE"] = str(artifacts / "violations.jsonl")
     command = [
         sys.executable,
         "-m",
@@ -47,11 +50,11 @@ def main() -> int:
         "-p",
         "no:cacheprovider",
         "--import-mode=importlib",
-        f"--rootdir={SUITE}",
-        f"--junitxml={ARTIFACTS}/junit.xml",
+        f"--rootdir={suite}",
+        f"--junitxml={artifacts}/junit.xml",
         "-o",
         "junit_family=xunit2",
-        f"--output={ARTIFACTS}/playwright",
+        f"--output={artifacts}/playwright",
         "-q",
         "-rA",
         "--color=no",
@@ -60,15 +63,20 @@ def main() -> int:
     timed_out = False
     try:
         done = subprocess.run(
-            command, capture_output=True, text=True, timeout=BATCH_TIMEOUT_S, check=False
+            command,
+            capture_output=True,
+            text=True,
+            timeout=BATCH_TIMEOUT_S,
+            check=False,
+            cwd=suite,
         )
         exit_code: int | None = done.returncode
         log = done.stdout + done.stderr
     except subprocess.TimeoutExpired as exc:
         exit_code, timed_out = None, True
         log = str(exc.stdout or "")
-    junit = ARTIFACTS / "junit.xml"
-    violations = ARTIFACTS / "violations.jsonl"
+    junit = artifacts / "junit.xml"
+    violations = artifacts / "violations.jsonl"
     result = {
         "exit_code": exit_code,
         "timed_out": timed_out,

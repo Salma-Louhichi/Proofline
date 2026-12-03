@@ -7,7 +7,10 @@ locals {
   kv_secrets  = { for k, id in var.secret_ids : replace(k, "_", "-") => id }
 }
 
-resource "azurerm_container_registry" "this" {
+# Basic SKU: public network access cannot be disabled (Premium only); pulls
+# authenticate with managed identities, admin user off. No identity of its own:
+# the registry pulls from nowhere.
+resource "azurerm_container_registry" "this" { # NOSONAR
   name                = var.registry_name
   location            = var.location
   resource_group_name = var.resource_group_name
@@ -214,7 +217,7 @@ resource "azurerm_container_app" "worker" {
 # The control identity may start runner executions, and nothing else in the sandbox.
 resource "azurerm_role_assignment" "start_runner" {
   scope                = azurerm_container_app_job.runner.id
-  role_definition_name = "Contributor"
+  role_definition_name = "Container Apps Jobs Operator" # read and start, no write
   principal_id         = var.control_identity_principal
 }
 
@@ -238,7 +241,9 @@ resource "azurerm_container_app" "shoplite" {
     identity = var.sandbox_identity_id
   }
 
-  ingress {
+  # Internal ingress for the app under test; generated tests are its clients and
+  # carry no certificates.
+  ingress { # NOSONAR
     external_enabled = false # reachable only inside the sandbox environment
     target_port      = var.image_tag == "" ? 80 : 8000
     traffic_weight {
