@@ -16,7 +16,6 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Literal
 
-import httpx
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -111,7 +110,9 @@ def build_server(
         if remote is not None:
             try:
                 return await remote(request)
-            except (httpx.HTTPError, OSError, TimeoutError) as exc:
+            except ValueError:
+                raise  # unsafe selections are reported by run_tests itself
+            except Exception as exc:  # every cause here is infrastructure
                 # The MCP SDK hides unexpected exceptions behind a generic message;
                 # the engine and the logs need the cause (which endpoint, which status).
                 raise ToolError(f"remote sandbox failed: {type(exc).__name__}: {exc}") from exc
