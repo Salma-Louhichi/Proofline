@@ -5,9 +5,9 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: end-of-file-fixer
-        exclude: \.patch$
+        exclude: (\.patch|\.min\.js)$
       - id: trailing-whitespace
-        exclude: \.patch$
+        exclude: (\.patch|\.min\.js)$
       - id: check-added-large-files
       - id: detect-private-key
   - repo: https://github.com/gitleaks/gitleaks

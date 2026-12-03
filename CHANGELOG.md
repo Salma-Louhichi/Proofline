@@ -6,6 +6,48 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+RAG, tracing, the full benchmark, and Azure.
+
+### Added
+
+- INDEXING state and hybrid retrieval (BM25 + embeddings, reciprocal rank
+  fusion) over stories, criteria and OpenAPI operations; stores: JSON file,
+  pgvector, Azure AI Search. `spec_context` = `rag`, `full` or `none`.
+- Traceability matrix (criterion → cases → tests → result) in every report.
+- OpenTelemetry spans for runs, steps, agents, LLM calls and MCP tools, with
+  tokens and dollars as attributes; Jaeger locally, Application Insights on Azure.
+- `proofline bench run`: one suite generated on clean ShopLite, replayed on all
+  20 seeded bugs, scored automatically; `--no-explore`, `--max-repairs 0`,
+  `--spec-context none` and `--model` for ablations.
+- `proofline bench baseline` (Schemathesis) and `proofline bench trap` (prompt
+  injection and a flaky endpoint).
+- Azure: Terraform modules (network, data, AI, security, Container Apps,
+  monitoring), a Bicep version of the runner job, `infra.yml` (checkov),
+  `deploy.yml` (OIDC, manual approval, smoke test), `bench.yml`.
+- Container Apps Job sandbox backend (`PROOFLINE_SANDBOX_BACKEND=aca`) with a
+  scoped token per job.
+- `proofline-action`: run Proofline on a pull request.
+- Docs: architecture, cost assessment, runbook, Azure, ADR-011 to ADR-013.
+
+### Fixed
+
+- Container Apps could not pull images or reach PostgreSQL, Azure OpenAI and AI
+  Search through the egress allowlist; each needs a different service tag
+  (see `docs/azure.md`).
+- Overriding the model per run kept the default model's sampling parameters
+  (a reasoning effort sent to gpt-4.1-mini was refused).
+- An Azure AI Search index was exported before its documents were searchable.
+- Starting the runner job on Azure: the NSG now allows Azure Resource Manager,
+  and the ARM token comes from the synchronous credential (the async one needs
+  aiohttp).
+- Reruns and repairs of tests inside classes, and of tests whose parametrize
+  ids are free text (`[alice@example.com]`); an unselectable test is triaged
+  without reruns instead of failing the run.
+- runner-mcp reports the cause of remote sandbox failures instead of a generic
+  tool error.
+
 ## [0.4.0] - 2026-11-30
 
 Triage, repair, bug reports and human approval.
@@ -136,7 +178,8 @@ with cost. gpt-5-mini found 8 of 8 seeded bugs for $0.09 per run.
   pre-commit, GitHub Actions CI, pip-audit, gitleaks.
 - Docs: PRD, security model, roadmap, ADR-001 to ADR-003.
 
-[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Salma-Louhichi/proofline/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Salma-Louhichi/proofline/releases/tag/v0.2.0

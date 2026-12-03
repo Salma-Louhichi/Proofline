@@ -30,6 +30,7 @@ def test_every_active_state_can_reach_an_end() -> None:
 def test_happy_paths() -> None:
     path = [
         RunState.QUEUED,
+        RunState.INDEXING,
         RunState.PLANNING,
         RunState.PLAN_REVIEW,
         RunState.EXPLORING,

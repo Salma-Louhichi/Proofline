@@ -1,6 +1,6 @@
 [project]
 name = "proofline-qa"
-version = "0.4.0"
+version = "0.5.0"
 description = "A team of QA agents that turns user stories and an OpenAPI spec into executed test suites and triaged, human-approved bug reports."
 readme = "README.md"
 license = "MIT"
@@ -16,6 +16,8 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "azure-identity>=1.27.0",
+    "azure-monitor-opentelemetry-exporter>=1.0.0b59",
     "cryptography>=44",
     "defusedxml>=0.7.1",
     "fastapi>=0.115",
@@ -23,6 +25,9 @@ dependencies = [
     "jinja2>=3.1",
     "mcp>=2.3.0",
     "openai>=1.60",
+    "opentelemetry-api>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "python-multipart>=0.0.20",
@@ -87,7 +92,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "S108", "S311", "TC", "E501"]
+"tests/**" = ["S105", "S106", "S108", "S311", "TC", "E501", "ASYNC221"]
 "benchmark/shoplite/tests/**" = ["S105", "S106", "TC"]
 "examples/**" = ["S105", "S106"]
 # FastAPI resolves annotations at runtime, so its imports must stay real.
@@ -102,7 +107,7 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 mypy_path = ["src", "benchmark/shoplite", "tests"]
-files = ["src", "benchmark/shoplite/shoplite", "tests"]
+files = ["src", "benchmark/shoplite/shoplite", "tests", "action", "runner/remote_runner.py"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]

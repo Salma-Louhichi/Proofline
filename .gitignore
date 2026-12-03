@@ -16,3 +16,12 @@ generated_tests/
 .DS_Store
 .idea/
 .vscode/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+infra/terraform/envs/*/dev.tfvars
+crash.log
+infra/terraform/envs/*/tfplan*
+*.tfplan

@@ -5,7 +5,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Dialect, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Dialect,
+    Float,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -163,3 +174,18 @@ class Approval(Base):
     content_sha256: Mapped[str | None] = mapped_column(String(64), default=None)
     token: Mapped[str | None] = mapped_column(Text, default=None)
     decided_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class SandboxJob(Base):
+    """A test batch executed remotely (Azure Container Apps Job). The runner fetches the
+    suite and posts its results with a one-off token; only its hash is stored."""
+
+    __tablename__ = "sandbox_jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    token_sha256: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(120))
+    suite: Mapped[bytes] = mapped_column(LargeBinary)  # gzipped tar of the tests folder
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | done
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: v0.4.0 (API and UI tests, triage, repair, bug reports, human approval).
+Status: v0.5.0 (API and UI tests, RAG, triage, repair, bug reports, human approval, tracing, benchmark).
 
 ## Components
 
@@ -45,7 +45,8 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> queued: POST /api/runs
-    queued --> planning
+    queued --> indexing
+    indexing --> planning: requirements embedded (cached per corpus)
     planning --> plan_review: gate 1 (optional)
     plan_review --> exploring: human approves
     planning --> exploring
@@ -109,3 +110,31 @@ and the migrations ever differ.
 | Review | `/review` pages (HTMX), `proofline review show/plan/bug/test-pr/verdict`, `GET /api/runs/{id}/review` and the `.../decision` routes |
 | REST | `POST /api/runs`, `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/results`, `GET /api/runs/{id}/report`, `POST /api/runs/{id}/cancel`, `GET /api/health` |
 | MCP | runner-mcp: `write_test`, `check_tests` (author) / `run_tests` (executor, parallel batches per target); specs-mcp: `search_specs`, `get_story`, `get_openapi`; Playwright MCP (Explorer): navigation, snapshots, clicks, typing, forms; tracker-mcp: `draft_issue`, `open_test_pr` (signed approval required) |
+
+
+## Retrieval (RAG)
+
+Stories and API operations are chunked and embedded during `indexing`
+(cached by a hash of the corpus and the model). Search is hybrid: BM25 for
+exact identifiers, vectors for paraphrases, fused with reciprocal rank fusion.
+The Test Author gets the operations retrieved for its story; `specs-mcp`
+serves `search_specs` from a JSON export of the index. Stores: JSON file
+(local), pgvector (compose), Azure AI Search (cloud). See ADR-011.
+
+## Tracing
+
+Every run is one OpenTelemetry trace:
+
+```text
+run (run id, target, state, total $, LLM calls)
+├── step.indexing / step.planning / step.exploring / step.authoring / ...
+│   ├── agent.<name> (tool calls, tokens, $, injection attempts)
+│   │   ├── chat <model> (gen_ai.request.model, gen_ai.usage.*, proofline.cost_usd)
+│   │   └── tool <name> (error flag)
+│   └── sandbox.run (batch, selected tests, tests, failed)
+```
+
+Locally the spans go to Jaeger (`http://localhost:16686`, OTLP on :4318); on
+Azure to Application Insights. Summing `proofline.cost_usd` by
+`proofline.agent` gives the cost split per agent; by `proofline.run_id`, the
+cost per run.

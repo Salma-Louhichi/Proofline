@@ -1,0 +1,67 @@
+name: infra
+
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml", ".github/workflows/deploy.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**"]
+
+permissions:
+  contents: read
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  static:
+    name: fmt, validate, checkov, bicep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: 1.17.2
+      - run: terraform fmt -check -recursive infra/terraform
+      - working-directory: infra/terraform/envs/dev
+        run: terraform init -backend=false -input=false && terraform validate
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: checkov (Terraform and Bicep)
+        run: uvx --no-build --from checkov==3.4.12 checkov -d infra --framework terraform bicep --config-file infra/.checkov.yaml --quiet
+      - name: bicep build
+        run: az bicep build --file infra/bicep/runner-job.bicep --stdout > /dev/null
+
+  plan:
+    name: terraform plan (comment)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC → Azure for the plan
+      pull-requests: write # the plan comment
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - name: plan
+        working-directory: infra/terraform/envs/dev
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -no-color -lock=false > plan.txt 2>&1 || true
+          tail -c 60000 plan.txt > plan-tail.txt
+      - name: comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### terraform plan (dev)"
+            echo '<details><summary>'"$(grep -E '^Plan:|No changes' infra/terraform/envs/dev/plan.txt | head -1)"'</summary>'
+            echo; echo '```'; cat infra/terraform/envs/dev/plan-tail.txt; echo '```'; echo '</details>'
+          } > comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file comment.md

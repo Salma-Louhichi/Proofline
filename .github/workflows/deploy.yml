@@ -1,0 +1,73 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      worker_replicas:
+        description: "Worker replicas (0 between demos protects the Azure credit)"
+        default: "0"
+
+permissions:
+  id-token: write # GitHub OIDC → Azure; no cloud secret is stored in GitHub
+  contents: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  REGISTRY: ${{ vars.ACR_NAME }}
+  TF_DIR: infra/terraform/envs/dev
+
+jobs:
+  deploy:
+    name: build, plan, apply, smoke test
+    runs-on: ubuntu-latest
+    environment: dev # requires a manual approval before anything touches Azure
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and push images
+        # ACR Tasks are not permitted on this subscription, so images are built on the
+        # (amd64) runner and pushed with an Entra ID token from the OIDC login.
+        run: |
+          az acr login -n "$REGISTRY"
+          r="$REGISTRY.azurecr.io"
+          docker build -t "$r/proofline:${{ github.sha }}" .
+          docker build -t "$r/proofline-runner:${{ github.sha }}" -f runner/Dockerfile .
+          docker build -t "$r/shoplite:${{ github.sha }}" benchmark/shoplite
+          for image in proofline proofline-runner shoplite; do docker push "$r/$image:${{ github.sha }}"; done
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: 1.17.2
+      - name: terraform plan
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -out=tfplan \
+            -var image_tag=${{ github.sha }} \
+            -var worker_replicas=${{ inputs.worker_replicas || '0' }}
+      - name: terraform apply
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform apply -input=false tfplan
+      - name: Smoke test the deployed API
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          url=$(terraform output -raw api_url)
+          for i in $(seq 1 30); do
+            if curl -sf "$url/api/health" | tee health.json | grep -q '"status":"ok"'; then break; fi
+            sleep 10
+          done
+          grep -q '"status":"ok"' health.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/runs")" = 401

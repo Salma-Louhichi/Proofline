@@ -15,3 +15,6 @@ and the trade-offs accepted. Format: context → decision → consequences.
 | [008](ADR-008-parallel-batches.md) | Parallel test batches are opt-in per target | Accepted |
 | [009](ADR-009-signed-approvals.md) | Human approval is a signed token checked at the point of publication | Accepted |
 | [010](ADR-010-triage-code-first.md) | Triage is decided by code first, by a model second, by a human last | Accepted |
+| [011](ADR-011-hybrid-retrieval.md) | Hybrid retrieval over requirements, with one interface and three stores | Accepted |
+| [012](ADR-012-azure-sandbox.md) | On Azure, the sandbox is a Container Apps Job in a subnet with no internet | Accepted |
+| [013](ADR-013-terraform-and-bicep.md) | Terraform is the source of truth; Bicep for comparison on the runner job | Accepted |

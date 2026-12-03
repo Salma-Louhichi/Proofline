@@ -207,3 +207,28 @@ def test_merge_batches_keeps_ids_and_worst_outcome(tmp_path: Path) -> None:
     timed = runner.merge_batches([("a", batch(0)), ("b", batch(None, True))], tmp_path, 1.0)
     assert timed.timed_out
     assert timed.exit_code is None
+
+
+async def test_remote_sandbox_failures_name_their_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    class Unreachable:
+        def __init__(self, **_: object) -> None: ...
+
+        async def __call__(self, request: object) -> SandboxResult:
+            raise httpx.ConnectTimeout("management.azure.com timed out")
+
+    monkeypatch.setattr(runner, "AcaSandbox", Unreachable)
+    settings = Settings(
+        sandbox_backend="aca", api_internal_url="http://api", remote_sandbox_token="t",
+        aca_job_id="/subscriptions/x/jobs/j",
+    )  # fmt: skip
+    (tmp_path / "ws").mkdir()
+    server = runner.build_server(
+        mode="executor", workspace=tmp_path / "ws", artifacts=tmp_path / "art", target=TARGET,
+        run_id="r1", settings=settings,
+    )  # fmt: skip
+    with pytest.raises(ToolCallError, match=r"ConnectTimeout: management\.azure\.com timed out"):
+        await call_tool(server, "run_tests", {})

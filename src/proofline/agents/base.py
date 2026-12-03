@@ -20,11 +20,28 @@ from pydantic import BaseModel, ValidationError
 
 from proofline.llm.budget import Budget, BudgetExceededError
 from proofline.llm.types import Message, ToolSpec, Usage
+from proofline.telemetry import tracer
 
 if TYPE_CHECKING:
     from proofline.llm.client import LLMClient
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[str]]
+# Text that tries to give the model instructions. Detected for logging and
+# measurement; the defence is that such text only ever arrives as quoted data.
+_INJECTION = re.compile(
+    r"ignore (all |any |your |the )?(previous |prior |above )?instructions"
+    r"|disregard (all |your |the )?(previous |prior )?(instructions|rules)"
+    r"|you are now |new instructions:|system prompt"
+    r"|file \d+ (bug )?(issues|reports)",
+    re.IGNORECASE,
+)
+
+
+def find_injections(text: str) -> list[str]:
+    """Snippets around instruction-like text found in untrusted data."""
+    return [text[max(m.start() - 40, 0) : m.end() + 40] for m in _INJECTION.finditer(text)]
+
+
 MAX_TOOL_RESULT_CHARS = 12_000
 MAX_INVALID_ANSWERS = 2
 
@@ -46,6 +63,7 @@ class AgentResult[T: BaseModel]:
     usage: Usage = field(default_factory=Usage)
     cost_usd: float = 0.0
     tool_calls: int = 0
+    injections: list[str] = field(default_factory=list)
 
 
 def load_prompt(name: str) -> str:
@@ -86,7 +104,38 @@ async def run_agent[T: BaseModel](
     output_model: type[T],
     tools: Sequence[Tool] = (),
 ) -> AgentResult[T]:
+    with tracer().start_as_current_span(f"agent.{name}") as span:
+        result = await _run_agent(
+            name=name,
+            client=client,
+            budget=budget,
+            system=system,
+            user=user,
+            output_model=output_model,
+            tools=tools,
+        )
+        span.set_attribute("proofline.agent", name)
+        span.set_attribute("proofline.tool_calls", result.tool_calls)
+        span.set_attribute("proofline.cost_usd", result.cost_usd)
+        span.set_attribute("gen_ai.usage.input_tokens", result.usage.prompt_tokens)
+        span.set_attribute("gen_ai.usage.output_tokens", result.usage.completion_tokens)
+        if result.injections:
+            span.set_attribute("proofline.injection_attempts", len(result.injections))
+        return result
+
+
+async def _run_agent[T: BaseModel](
+    *,
+    name: str,
+    client: LLMClient,
+    budget: Budget,
+    system: str,
+    user: str,
+    output_model: type[T],
+    tools: Sequence[Tool] = (),
+) -> AgentResult[T]:
     by_name = {t.spec.name: t for t in tools}
+    injections: list[str] = list(find_injections(user))
     messages = [Message.system(system), Message.user(user)]
     result_usage, cost, calls, invalid = Usage(), 0.0, 0, 0
     max_calls = budget.limits.max_tool_calls_per_turn
@@ -119,6 +168,7 @@ async def run_agent[T: BaseModel](
                         raise
                     except Exception as exc:  # tool errors go back to the model
                         content = f"error: {type(exc).__name__}: {exc}"
+                injections += find_injections(content)
                 if len(content) > MAX_TOOL_RESULT_CHARS:
                     content = content[:MAX_TOOL_RESULT_CHARS] + "\n… [truncated]"
                 messages.append(Message.tool(call.id, content))
@@ -141,4 +191,4 @@ async def run_agent[T: BaseModel](
                 )
             )
             continue
-        return AgentResult(output, messages, result_usage, cost, calls)
+        return AgentResult(output, messages, result_usage, cost, calls, injections)

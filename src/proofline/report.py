@@ -103,21 +103,30 @@ def render(data: ReportData, stories: StorySet) -> str:
 
     covered = 0
     rows = []
+    bugs_by_criterion: dict[str, list[str]] = defaultdict(list)
+    for bug in data.bug_reports:
+        if bug.criterion_id:
+            bugs_by_criterion[bug.criterion_id].append(f"#{bug.id}")
     for criterion_id, criterion in stories.criteria.items():
         cases = [c for c in plan.cases if c.criterion_id == criterion_id]
-        outcomes = [t.outcome for c in cases for t in results.get(c.id, [])]
-        if any(o is Outcome.PASSED for o in outcomes):
+        tests = [t for c in cases for t in results.get(c.id, [])]
+        if any(t.outcome is Outcome.PASSED for t in tests):
             covered += 1
-        icons = " ".join(_ICON[o] for o in outcomes) or ("not run" if cases else "**no case**")
-        rows.append(f"| {criterion_id} {_one_line(criterion.text, 70)} | {len(cases)} | {icons} |")
+        case_ids = ", ".join(c.id for c in cases) or "**none**"
+        test_cells = "<br>".join(f"{_ICON[t.outcome]} `{t.name.split('[')[0]}`" for t in tests) or (
+            "not run" if cases else ""
+        )
+        bugs = ", ".join(bugs_by_criterion.get(criterion_id, []))
+        label = f"{criterion_id} {_one_line(criterion.text, 60)}"
+        rows.append(f"| {label} | {case_ids} | {test_cells} | {bugs} |")
     lines += [
         "",
-        "## Requirement coverage",
+        "## Traceability matrix",
         "",
         f"{covered} of {len(stories.criteria)} acceptance criteria have at least one passing test.",
         "",
-        "| Criterion | Cases | Result |",
-        "| --- | --- | --- |",
+        "| Criterion | Test cases | Tests and outcome | Bug reports |",
+        "| --- | --- | --- | --- |",
         *rows,
     ]
     return "\n".join(lines) + "\n"

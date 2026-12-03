@@ -41,6 +41,7 @@ async def test_full_run_through_every_state(
     assert run.state == RunState.AWAITING_APPROVAL  # a bug report waits for a human
     transitions = [e.to_state for e in await repo.events(run_id) if e.kind == "transition"]
     assert transitions == [
+        "indexing",
         "planning",
         "exploring",
         "authoring",

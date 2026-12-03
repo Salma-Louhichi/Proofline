@@ -1,0 +1,9 @@
+# Targets as seen from the Azure sandbox environment (used by the worker on Azure).
+targets:
+  - name: shoplite
+    owner: Salma Louhichi
+    base_url: http://shoplite
+    test_env: true
+    description: ShopLite as a Container App with internal ingress in the sandbox environment.
+    stories: benchmark/shoplite/stories.yaml
+    openapi: benchmark/shoplite/openapi.json

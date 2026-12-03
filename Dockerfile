@@ -24,7 +24,7 @@ COPY src ./src
 RUN uv sync --locked --no-default-groups --no-build && rm /usr/local/bin/uv
 
 # Registered targets and their specs (agents read these; never the app's source).
-COPY targets.yaml ./
+COPY targets.yaml targets.azure.yaml ./
 COPY benchmark/shoplite/stories.yaml benchmark/shoplite/openapi.json ./benchmark/shoplite/
 
 RUN useradd --uid 10003 --no-create-home --shell /usr/sbin/nologin proofline

@@ -17,6 +17,7 @@ from mcp.server.mcpserver import MCPServer
 
 from proofline.agents.base import Tool
 from proofline.llm.types import ToolSpec
+from proofline.telemetry import tracer
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable, Mapping
@@ -97,7 +98,10 @@ async def mcp_tools(
                 continue
 
             async def handler(args: dict[str, Any], _name: str = tool.name) -> str:
-                result = await client.call_tool(_name, args)
+                with tracer().start_as_current_span(f"tool {_name}") as span:
+                    span.set_attribute("proofline.tool", _name)
+                    result = await client.call_tool(_name, args)
+                    span.set_attribute("proofline.tool_error", bool(result.is_error))
                 text = _text(result)
                 return f"error: {text}" if result.is_error else text
 

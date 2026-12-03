@@ -54,21 +54,30 @@ Done when: a seeded bug becomes an approved issue with steps to reproduce. ✅ M
 
 ## Week 6 (5–11 Jan): RAG, tracing and the benchmark
 
-- [ ] RAG over stories, criteria and OpenAPI (pgvector); traceability matrix in every report
-- [ ] OpenTelemetry spans with tokens and dollars as attributes; Jaeger
-- [ ] `proofline bench` and the trap app; first full results committed
+- [x] RAG over stories, criteria and OpenAPI (BM25 + vectors, RRF; JSON file, pgvector or Azure AI Search); traceability matrix in every report
+- [x] OpenTelemetry spans with tokens and dollars as attributes; Jaeger locally, Application Insights on Azure
+- [x] `proofline bench` and the trap app; first full results committed
+
+Done when: the full benchmark runs unattended and is scored automatically. ✅ 14 of 20 seeded bugs, 3 false reports, $0.24 per run.
 
 ## Week 7 (12–18 Jan): Azure with Terraform
 
-- [ ] Terraform modules and the dev environment on Azure
-- [ ] Azure AI Search, Key Vault, Application Insights
-- [ ] `deploy.yml` with OIDC, plan comment, manual approval, smoke test; budget alert
+- [x] Terraform modules and the dev environment on Azure
+- [x] Azure AI Search, Key Vault, Application Insights
+- [x] `deploy.yml` with OIDC, plan comment, manual approval, smoke test; budget alert
+
+Done when: a run started through the Azure API completes on Azure. See
+[azure.md](azure.md) for what the student subscription allowed and refused.
 
 ## Week 8 (19–25 Jan): Bicep, CI integration and ablations
 
-- [ ] Bicep version of the runner job; ADR comparing Terraform and Bicep
-- [ ] Reusable `proofline-action` on ShopLite pull requests
-- [ ] Second app (a RealWorld implementation) and the 5 ablations, including Schemathesis
+- [x] Bicep version of the runner job; ADR comparing Terraform and Bicep (ADR-013)
+- [x] Reusable `proofline-action` on ShopLite pull requests
+- [x] The ablations (no RAG, no Explorer, no repair, gpt-4.1-mini) and the Schemathesis baseline
+- [ ] ~~Second app (a RealWorld implementation)~~ cut, as the PRD's scope order
+  allows: a second app needs its own stories, seeded bugs and answer key to be
+  scored, and the time went into making the ablations and the Azure path real.
+  Results are therefore from one app (stated in the README's limitations).
 
 ## Week 9 (26–31 Jan): documents, polish and demo
 

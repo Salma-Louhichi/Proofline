@@ -32,13 +32,25 @@ class Settings(BaseSettings):
     llm_temperature: float | None = None
     llm_reasoning_effort: str | None = "low"
     llm_max_output_tokens: int = 16_000
-    embedding_model: str = "text-embedding-3-small"
+    embedding_model: str | None = "text-embedding-3-small"
 
     # SQLite for local runs; PostgreSQL in docker compose and on Azure.
     database_url: str = "sqlite+aiosqlite:///runs/proofline.db"
     # Bearer token for the REST API. The API refuses every request until it is set.
     api_token: SecretStr | None = None
     worker_lease_s: float = 30.0
+    # Where generated tests run: local Docker, or Azure Container Apps Jobs (ADR-012).
+    sandbox_backend: str = "docker"
+    remote_sandbox_token: SecretStr | None = None  # runner-mcp → API, remote sandbox jobs
+    api_internal_url: str | None = None  # how the remote runner reaches the API
+    aca_job_id: str | None = None  # /subscriptions/.../providers/Microsoft.App/jobs/<name>
+    # OTLP/HTTP endpoint for traces, e.g. http://localhost:4318 (Jaeger). Unset: no export.
+    otel_endpoint: str | None = None
+    # Azure AI Search for the RAG index (cloud); without it: pgvector or a JSON file.
+    search_endpoint: str | None = None
+    search_api_key: SecretStr | None = None
+    # Azure Application Insights; when set, traces go there instead of OTLP.
+    applicationinsights_connection_string: str | None = None
     # Ed25519 keys for approval tokens (`proofline keys generate`). The API signs with
     # the private key; tracker-mcp verifies with the public key (ADR-009).
     approval_private_key: SecretStr | None = None
@@ -55,6 +67,12 @@ class Settings(BaseSettings):
         "api_token",
         "approval_private_key",
         "approval_public_key",
+        "remote_sandbox_token",
+        "api_internal_url",
+        "aca_job_id",
+        "search_endpoint",
+        "search_api_key",
+        "applicationinsights_connection_string",
         mode="before",
     )
     @classmethod

@@ -1,7 +1,7 @@
 """Run states and the transitions allowed between them.
 
 ```
-queued → planning → [plan_review] → exploring → authoring → executing → triaging
+queued → indexing → planning → [plan_review] → exploring → authoring → executing → triaging
        → reporting → awaiting_approval → publishing → published | closed
                    ↘ completed (nothing to approve)
 ```
@@ -17,6 +17,7 @@ from enum import StrEnum
 
 class RunState(StrEnum):
     QUEUED = "queued"
+    INDEXING = "indexing"  # requirements chunked and embedded (cached per corpus)
     PLANNING = "planning"
     PLAN_REVIEW = "plan_review"  # gate 1 (optional): a human approves or edits the plan
     EXPLORING = "exploring"  # the Explorer maps the UI (skipped when no UI cases)
@@ -43,7 +44,8 @@ TERMINAL = frozenset(
 PARKED = frozenset({RunState.PLAN_REVIEW, RunState.AWAITING_APPROVAL})
 
 ALLOWED: dict[RunState, frozenset[RunState]] = {
-    RunState.QUEUED: frozenset({RunState.PLANNING}),
+    RunState.QUEUED: frozenset({RunState.INDEXING}),
+    RunState.INDEXING: frozenset({RunState.PLANNING}),
     RunState.PLANNING: frozenset({RunState.PLAN_REVIEW, RunState.EXPLORING}),
     RunState.PLAN_REVIEW: frozenset({RunState.EXPLORING}),
     RunState.EXPLORING: frozenset({RunState.AUTHORING}),

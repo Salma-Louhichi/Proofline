@@ -1,0 +1,51 @@
+name: Proofline
+description: >-
+  Run Proofline's QA agents against a test environment from a pull request and
+  comment a summary with links to the human review page.
+author: Salma Louhichi
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  api-url:
+    description: Base URL of a Proofline API (e.g. https://ca-proofline-dev-api.<region>.azurecontainerapps.io)
+    required: true
+  api-token:
+    description: Proofline API token (store it as a secret, or fetch it from Key Vault in a previous step)
+    required: true
+  target:
+    description: Registered target name to test (the preview environment of this PR)
+    required: true
+  max-usd:
+    description: Dollar cap for this run
+    default: "1.50"
+  timeout-minutes:
+    description: Stop waiting after this many minutes (the run itself continues)
+    default: "40"
+  github-token:
+    description: Token used to comment on the pull request
+    default: ${{ github.token }}
+outputs:
+  run-id:
+    description: The Proofline run id
+    value: ${{ steps.run.outputs.run-id }}
+  state:
+    description: Final or parked state (completed, awaiting_approval, failed, ...)
+    value: ${{ steps.run.outputs.state }}
+  bug-reports:
+    description: Number of drafted bug reports waiting for approval
+    value: ${{ steps.run.outputs.bug-reports }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        PROOFLINE_API_URL: ${{ inputs.api-url }}
+        PROOFLINE_API_TOKEN: ${{ inputs.api-token }}
+        PROOFLINE_TARGET: ${{ inputs.target }}
+        PROOFLINE_MAX_USD: ${{ inputs.max-usd }}
+        PROOFLINE_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: python3 "${{ github.action_path }}/run.py"

@@ -23,7 +23,7 @@ async def repo(tmp_path: Path) -> AsyncIterator[Repository]:
 async def test_transitions_are_validated_and_logged(repo: Repository) -> None:
     run = await repo.create_run("shoplite", {"model": "fake"})
     assert run.state == RunState.QUEUED
-    await repo.transition(run.id, RunState.PLANNING)
+    await repo.transition(run.id, RunState.INDEXING)
     with pytest.raises(IllegalTransitionError):
         await repo.transition(run.id, RunState.EXECUTING)
     done = await repo.transition(run.id, RunState.STOPPED, reason="dollar budget exhausted")
@@ -33,7 +33,7 @@ async def test_transitions_are_validated_and_logged(repo: Repository) -> None:
     assert stored.started_at is not None
     assert stored.started_at.tzinfo is UTC
     kinds = [(e.kind, e.to_state) for e in await repo.events(run.id)]
-    assert kinds == [("created", "queued"), ("transition", "planning"), ("transition", "stopped")]
+    assert kinds == [("created", "queued"), ("transition", "indexing"), ("transition", "stopped")]
 
 
 async def test_unknown_run(repo: Repository) -> None:

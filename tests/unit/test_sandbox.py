@@ -90,7 +90,28 @@ def test_selected_nodes_replace_the_folder(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "node", ["--pdb", "../x.py::t", "us08/test_a.py", "a.py::t; rm -rf /", "/etc/x.py::t"]
+    "node",
+    [
+        "us09/test_checkout.py::test_order[alice@example.com-2]",
+        "us09/test_checkout.py::test_order[a b..c]",
+        "us09_ui/test_ui.py::TestUS09::test_place[chromium]",
+    ],
+)
+def test_parametrize_ids_with_free_text_are_selectable(tmp_path: Path, node: str) -> None:
+    assert build_docker_command(request(tmp_path, select=[node]))[-1] == f"/work/tests/{node}"
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        "--pdb",
+        "../x.py::t",
+        "us08/test_a.py",
+        "a.py::t; rm -rf /",
+        "/etc/x.py::t",
+        "a.py::t[x\n--pdb]",
+        "a.py::t[x]extra",
+    ],
 )
 def test_unsafe_selections_are_refused(tmp_path: Path, node: str) -> None:
     from pydantic import ValidationError
