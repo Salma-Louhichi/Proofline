@@ -76,3 +76,19 @@ def test_reads_file(tmp_path: Path) -> None:
     path = tmp_path / "junit.xml"
     path.write_text(SAMPLE)
     assert len(parse_junit_file(path)) == 4
+
+
+def test_pytest_node_handles_test_classes() -> None:
+    from proofline.runner.models import CaseResult, Outcome, is_safe_node
+
+    case = CaseResult(
+        node_id="x", name="test_place_order[chromium]", classname="us09_ui.test_us09_ui.TestUS09",
+        outcome=Outcome.FAILED,
+    )  # fmt: skip
+    assert case.pytest_node == "us09_ui/test_us09_ui.py::TestUS09::test_place_order[chromium]"
+    assert is_safe_node(case.pytest_node)
+    plain = CaseResult(
+        node_id="y", name="test_a", classname="us08.test_cart", outcome=Outcome.PASSED
+    )
+    assert plain.pytest_node == "us08/test_cart.py::test_a"
+    assert not is_safe_node("us08/test_cart.py::Evil::test_a")

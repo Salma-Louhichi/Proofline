@@ -16,7 +16,9 @@ class Outcome(StrEnum):
     SKIPPED = "skipped"
 
 
-_NODE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.py::[A-Za-z0-9_]+(\[[A-Za-z0-9_.-]+\])?$")
+_NODE = re.compile(
+    r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.py(::Test[A-Za-z0-9_]*)?::[A-Za-z0-9_]+(\[[A-Za-z0-9_.-]+\])?$"
+)
 
 
 def is_safe_node(node: str) -> bool:
@@ -37,9 +39,16 @@ class CaseResult(BaseModel):
 
     @property
     def pytest_node(self) -> str:
-        """``us08.test_cart`` + ``test_x[chromium]`` -> ``us08/test_cart.py::test_x[chromium]``."""
-        module = self.classname.replace(".", "/") if self.classname else "test"
-        return f"{module}.py::{self.name}"
+        """``us08.test_cart`` + ``test_x[chromium]`` -> ``us08/test_cart.py::test_x[chromium]``.
+
+        JUnit puts test classes into ``classname`` too (``us09.test_ui.TestUS09``);
+        trailing segments named like pytest classes (``Test*``) become ``::Class``.
+        """
+        parts = self.classname.split(".") if self.classname else ["test"]
+        classes: list[str] = []
+        while len(parts) > 1 and parts[-1][:4] == "Test":
+            classes.insert(0, parts.pop())
+        return "::".join([f"{'/'.join(parts)}.py", *classes, self.name])
 
 
 class RunSummary(BaseModel):
