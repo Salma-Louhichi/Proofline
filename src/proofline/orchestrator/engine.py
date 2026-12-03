@@ -346,10 +346,12 @@ class Engine:
         chunks = self._chunks(run)
         key = corpus_key(chunks, self.embedder.model)
         cached = await self.vector_store.exists(key)
+        fresh: tuple[list[Chunk], list[list[float]]] | None = None
         if not cached:
             before = getattr(self.embedder, "tokens_used", 0)
             vectors = await self.embedder.embed([c.text for c in chunks])
             await self.vector_store.upsert(key, chunks, vectors)
+            fresh = (chunks, vectors)
             used = getattr(self.embedder, "tokens_used", 0) - before
             if used:
                 try:
@@ -360,9 +362,14 @@ class Engine:
         # specs-mcp reads a file export, so it never needs database credentials.
         export = self.runs_dir / "index" / f"{key}.json"
         if not export.exists():
-            await JsonFileStore(export.parent).upsert(
-                key, *map(list, zip(*await self.vector_store.export(key), strict=True))
-            )
+            # Fresh vectors are written directly: a search service may not return
+            # documents it indexed a moment ago (Azure AI Search is near real time).
+            if fresh is None:
+                rows = await self.vector_store.export(key)
+                if not rows:
+                    raise RuntimeError(f"index {key} exists but returned no documents")
+                fresh = ([c for c, _ in rows], [v for _, v in rows])
+            await JsonFileStore(export.parent).upsert(key, *fresh)
         config = {**run.config, "index": key, "index_file": str(export)}
         await self.repo.update_run(run.id, config=config)
         await self.repo.transition(

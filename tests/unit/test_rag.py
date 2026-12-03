@@ -172,3 +172,21 @@ async def test_without_an_embedder_rag_falls_back_to_full_context(
     assert run.config["spec_context"] == "full"
     event = next(e for e in await repo.events(run_id) if e.to_state == "planning")
     assert event.detail["reason"] == "no embedding model configured"
+
+
+class LaggingStore(JsonFileStore):
+    """Like Azure AI Search: documents indexed a moment ago are not returned yet."""
+
+    async def export(self, index: str) -> list[tuple[Chunk, list[float]]]:
+        return []
+
+
+async def test_fresh_index_is_exported_without_reading_it_back(
+    repo: Repository, repo_root: Path, tmp_path: Path
+) -> None:
+    registry = TargetRegistry.load(repo_root / "targets.yaml")
+    engine = rag_engine(repo, registry, tmp_path, ScriptedLLM([API_ONLY, *[author] * 8]))
+    engine.vector_store = LaggingStore(tmp_path / "lagging")
+    run = await engine.drive(await new_run(repo, registry))
+    assert run.state == RunState.COMPLETED
+    assert json.loads(Path(run.config["index_file"]).read_text())
