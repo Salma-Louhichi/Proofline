@@ -23,6 +23,34 @@ signs in as.
 | Storage | `stproofline09f615` (artifacts), `stproofline09f615tf` (state) | France Central | No account keys; artifacts deleted after 30 days |
 | Budget | `proofline-monthly` | subscription | $20/month; 50% and 90% actual, 100% forecast, to subscription owners |
 
+## Public address
+
+The API and the review pages answer at
+`https://proofline.orangebush-c63b3c5e.francecentral.azurecontainerapps.io`:
+the first label is the container app's name (`api_app_name`, default
+`proofline`), the rest is the environment's domain, which Azure picks at random
+when the environment is created and which cannot be changed. `/` is the landing
+page, `/review` the review pages, `/docs` the API reference.
+
+A fully custom address (for example `proofline.dev`) needs a domain you own.
+Container Apps then issues and renews a free managed certificate:
+
+```bash
+cd infra/terraform/envs/dev
+FQDN=$(terraform output -raw api_url | sed 's|https://||')
+terraform output -raw domain_verification_id     # value of the TXT record
+# At the DNS provider of the domain, for app.example.com:
+#   CNAME  app          -> $FQDN
+#   TXT    asuid.app    -> <domain_verification_id>
+az containerapp hostname add  -g rg-proofline-dev -n proofline --hostname app.example.com
+az containerapp hostname bind -g rg-proofline-dev -n proofline --hostname app.example.com \
+  --environment cae-proofline-dev-control --validation-method CNAME
+```
+
+For an apex domain (`example.com`), use an A record to the environment's static
+IP and validate with `--validation-method HTTP`. The binding lives outside
+Terraform, so a later `terraform apply` leaves it alone.
+
 ## Things learned
 
 - **One Container Apps environment per subscription.** The quota API reports

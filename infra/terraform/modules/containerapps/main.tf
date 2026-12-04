@@ -54,7 +54,7 @@ moved {
 # -- apps ------------------------------------------------------------------------
 
 resource "azurerm_container_app" "api" {
-  name                         = "ca-${var.prefix}-api"
+  name                         = var.api_app_name # the public address: <name>.<environment domain>
   resource_group_name          = var.resource_group_name
   container_app_environment_id = azurerm_container_app_environment.this.id
   revision_mode                = "Single"

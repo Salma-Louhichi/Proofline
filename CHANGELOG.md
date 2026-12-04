@@ -6,6 +6,33 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A public landing page at `/`: what Proofline does, the six steps, the
+  benchmark and ablation results, the guardrails, with links to the source and
+  the documents.
+- One design system for the site and the review pages (`ink.css`): IBM Plex
+  Sans and Mono served from the app, light and dark themes, keyboard focus,
+  reduced motion, print styles, a favicon.
+- Review pages: run summary (tests passed, failures, reports, cost), decision
+  progress, screenshot grid, a SHA-256 fingerprint of what each approval is
+  signed over, line numbers on test files, a live view of running runs.
+- Sign out; sign-in returns to the page you asked for (only pages under
+  `/review`) and remembers your name.
+- HTML error pages (404, 403, 500) outside `/api`, and security headers on every
+  page (Content-Security-Policy without inline script or style,
+  `X-Frame-Options`, `nosniff`, `Referrer-Policy`), not on `/docs`.
+- `robots.txt`: the landing page is indexed, `/review` and `/api` are not.
+- Terraform output `domain_verification_id` and the steps to put the API on a
+  custom domain (docs/azure.md).
+
+### Changed
+
+- The API container app is named `proofline`, so its address is
+  `https://proofline.<environment domain>` instead of `ca-proofline-dev-api.…`.
+  The next deploy recreates the app (new address, same database).
+- Static files are served from `/static` instead of `/review/static`.
+
 ## [1.0.0] - 2026-12-04
 
 The nine-week plan, complete.

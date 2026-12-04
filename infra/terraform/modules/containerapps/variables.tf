@@ -36,3 +36,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "api_app_name" {
+  type        = string
+  default     = "proofline"
+  description = "Name of the API container app; it is also the first label of its public address."
+}

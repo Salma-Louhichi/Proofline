@@ -1,0 +1,43 @@
+{% from "_icons.html" import icon, mark %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Proofline{% endblock %}</title>
+  <meta name="description" content="{% block description %}Proofline turns user stories and an OpenAPI spec into executed API and UI tests, triages every failure and drafts bug reports that are filed only after a person signs off.{% endblock %}">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
+  {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Proofline">
+  <meta property="og:title" content="{{ self.title() }}">
+  <meta property="og:description" content="{{ self.description() }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "409", "swap": true}, {"code": "[45]..", "swap": false, "error": true}]}'>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/plex-sans-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/ink.css?v={{ version }}">
+  {% block scripts %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">{{ mark() }}<span>Proofline</span></a>
+      {% block header %}{% endblock %}
+    </div>
+  </header>
+  <main id="main" tabindex="-1">{% block main %}{% endblock %}</main>
+  <footer class="site-footer">
+    <div class="wrap">
+      {% block footer_columns %}{% endblock %}
+      <div class="legal">
+        <span>© 2026 Salma Louhichi · MIT license</span>
+        <span class="mono">v{{ version }}</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -83,6 +83,7 @@ def _bug_dict(bug: BugReport) -> dict[str, Any]:
         "status": bug.status,
         "issue_url": bug.issue_url,
         "attachments": bug.attachments.get("files", []),
+        "content_sha256": content_hash(issue_content(bug.title, bug.body)),
     }
 
 

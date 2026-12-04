@@ -18,6 +18,10 @@ human to approve before anything is filed or merged.
 > with OpenTelemetry and deploys to Azure with Terraform. Every number below
 > comes from a recorded run.
 
+![The Proofline landing page: QA agents that prove what they find](docs/images/landing.png)
+
+![A run waiting for approval: summary, and a drafted bug report a reviewer can edit, approve or reject](docs/images/review.png)
+
 ## How it works
 
 ```mermaid
@@ -110,7 +114,8 @@ curl localhost:8090/api/runs/<id> -H "Authorization: Bearer $PROOFLINE_API_TOKEN
 A run survives `docker compose restart`: the worker hands it over and the next
 one resumes where it stopped ([architecture](docs/architecture.md)).
 
-When a run finds bugs it waits for you: open `http://localhost:8090/review`
+The API serves a landing page at `http://localhost:8090/`. When a run finds
+bugs it waits for you: open `http://localhost:8090/review`
 (sign in with the API token), edit and approve or reject each bug report and
 the test pull request. Approved items are filed by `tracker-mcp`, locally under
 `runs/<id>/published/` or on GitHub when the target's `tracker` says so. From

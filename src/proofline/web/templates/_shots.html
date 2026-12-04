@@ -1,0 +1,11 @@
+{% set pngs = bug.attachments | select("string") | select("match_png") | list %}
+{% if pngs %}
+<div class="shots">
+  {% for path in pngs %}{% set url = "/review/" ~ run_id ~ "/artifact?path=" ~ (path | urlencode) %}
+  <figure>
+    <a href="{{ url }}" target="_blank" rel="noopener"><img src="{{ url }}" alt="Screenshot {{ loop.index }} attached to report #{{ bug.id }}" loading="lazy" width="440" height="280"></a>
+    <figcaption title="{{ path }}">{{ path.split("/")[-2:]|join("/") }}</figcaption>
+  </figure>
+  {% endfor %}
+</div>
+{% endif %}

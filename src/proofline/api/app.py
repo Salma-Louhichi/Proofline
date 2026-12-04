@@ -298,7 +298,6 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         )
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
-    api.include_router(web_routes.router)
     api.include_router(sandbox_routes.router)
-    api.mount("/review/static", web_routes.static, name="review-static")
+    web_routes.install(api)
     return api
