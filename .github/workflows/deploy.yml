@@ -23,6 +23,7 @@ env:
   ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
   ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_key_vault_admin_object_ids: ${{ vars.KEY_VAULT_ADMIN_OBJECT_IDS || '[]' }}
   REGISTRY: ${{ vars.ACR_NAME }}
   TF_DIR: infra/terraform/envs/dev
 

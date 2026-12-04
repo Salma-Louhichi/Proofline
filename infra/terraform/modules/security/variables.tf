@@ -16,3 +16,8 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+variable "admin_object_ids" {
+  description = "Entra ID object ids of the people who read and rotate secrets."
+  type        = list(string)
+  default     = []
+}
