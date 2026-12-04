@@ -10,7 +10,7 @@
         <a class="hide-sm" href="#results">Results</a>
         <a class="hide-sm" href="#guardrails">Guardrails</a>
         <a class="hide-sm" href="/docs">API</a>
-        <a href="{{ repo }}" aria-label="Source on GitHub">{{ icon("github") }}</a>
+        <a class="back" href="{{ repo }}">{{ icon("github") }}<span class="hide-sm">GitHub</span></a>
         {% if signed_in %}
         <a class="btn sm" href="/review">Open reviews</a>
         {% else %}

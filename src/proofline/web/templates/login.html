@@ -10,7 +10,7 @@
   <div class="auth-card">
     <h1>Sign in to review</h1>
     <p class="lede">Bug reports and test pull requests wait here until a person approves them. Your name is recorded with every decision you sign.</p>
-    {% if message %}<div class="notice" role="status">{{ icon("check") }}<span>{{ message }}</span></div>{% endif %}
+    {% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
     {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
     <form method="post" action="/review/login">
       <input type="hidden" name="next" value="{{ next }}">

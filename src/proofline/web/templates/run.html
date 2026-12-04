@@ -23,7 +23,7 @@
   {% if items %}<p class="progress" aria-label="Decisions"><span class="mono num">{{ decided }} of {{ items }}</span> decided</p>{% endif %}
 </div>
 
-{% if message %}<div class="notice" role="status">{{ icon("check") }}<span>{{ message }}</span></div>{% endif %}
+{% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
 {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
 
 <dl class="summary">

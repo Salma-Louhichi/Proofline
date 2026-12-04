@@ -11,8 +11,8 @@
   </div>
   <a class="btn secondary sm" href="/review/{{ run_id }}">{{ icon("arrow-left") }}<span>Back to the run</span></a>
 </div>
-<div class="code" role="region" aria-label="Source of {{ path }}" tabindex="0">
+<section class="code" aria-label="Source of {{ path }}">
   <div class="gutter" aria-hidden="true">{% for _ in lines %}{{ loop.index }}<br>{% endfor %}</div>
   <pre><code>{{ content }}</code></pre>
-</div>
+</section>
 {% endblock %}

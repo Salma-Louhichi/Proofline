@@ -48,6 +48,7 @@ from proofline.wiring import App
 TOKEN_COOKIE = "proofline_review"  # noqa: S105 (cookie name, not a secret)
 NAME_COOKIE = "proofline_reviewer"
 _HERE = Path(__file__).parent
+REVIEW = "/review"
 
 _GOOD = {RunState.COMPLETED, RunState.PUBLISHED}
 _BAD = {RunState.FAILED, RunState.STOPPED}
@@ -84,7 +85,7 @@ templates = Jinja2Templates(directory=str(_HERE / "templates"))
 templates.env.globals["version"] = __version__
 templates.env.filters.update(usd=usd, when=when, tone=tone, label=label)
 templates.env.tests["match_png"] = lambda path: str(path).lower().endswith(".png")
-router = APIRouter(prefix="/review", include_in_schema=False)
+router = APIRouter(prefix=REVIEW, include_in_schema=False)
 site = APIRouter(include_in_schema=False)
 static = StaticFiles(directory=_HERE / "static")
 
@@ -126,11 +127,11 @@ def _same_origin(request: Request) -> None:
 
 def _safe_next(target: str | None) -> str:
     """Only a path inside the review pages, never another site (``//evil`` or ``/\\evil``)."""
-    if not target or not target.startswith("/review") or "\\" in target:
-        return "/review"
+    if not target or not target.startswith(REVIEW) or "\\" in target:
+        return REVIEW
     parsed = urlparse(target)
     if parsed.scheme or parsed.netloc:
-        return "/review"
+        return REVIEW
     return target
 
 
@@ -141,7 +142,7 @@ def _guard(request: Request, *, post: bool = False) -> str:
     if reviewer is None:
         here = request.url.path
         location = "/review/login"
-        if here != "/review" and not post:
+        if here != REVIEW and not post:
             location += "?next=" + quote(here, safe="/")
         raise HTTPException(303, headers={"Location": location})
     return reviewer
