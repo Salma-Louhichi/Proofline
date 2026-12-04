@@ -173,3 +173,18 @@ def test_keys_generate_cli(tmp_path: Path) -> None:
     again = CliRunner().invoke(app, ["keys", "generate", "--env-file", str(env)])
     assert "nothing" in again.output
     assert env.read_text() == text
+
+
+async def test_waiting_runs_are_listed_however_many_runs_came_after(
+    client: httpx.AsyncClient, state: App
+) -> None:
+    old = await awaiting(state)
+    newer = [await new_run(state.repo, state.registry) for _ in range(60)]
+    same = {"origin": "http://proofline"}
+    await client.post("/review/login", data={"name": "Salma", "token": TOKEN}, headers=same)
+    index = (await client.get("/review")).text
+    waiting, recent = index.split("<h2>Recent</h2>")
+    assert old in waiting
+    assert old not in recent
+    assert newer[-1] in recent
+    assert newer[0] not in index  # only the 50 most recent runs are listed below

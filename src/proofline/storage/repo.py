@@ -89,6 +89,15 @@ class Repository:
             rows = await s.scalars(select(Run).order_by(Run.created_at.desc()).limit(limit))
             return list(rows)
 
+    async def waiting_runs(self) -> list[Run]:
+        """Runs parked for a human decision, oldest first, however many runs came after."""
+        parked = [state.value for state in PARKED]
+        async with self.session() as s:
+            rows = await s.scalars(
+                select(Run).where(Run.state.in_(parked)).order_by(Run.created_at)
+            )
+            return list(rows)
+
     async def events(self, run_id: str) -> list[RunEvent]:
         async with self.session() as s:
             rows = await s.scalars(

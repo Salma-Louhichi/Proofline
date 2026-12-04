@@ -2,6 +2,24 @@
 {% block title %}Runs{% endblock %}
 {% block content %}
 <h1>Runs</h1>
+<h2>Waiting for you</h2>
+{% if waiting %}
+<table>
+  <thead><tr><th>Run</th><th>Target</th><th>State</th><th>Cost</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for r in waiting %}
+    <tr>
+      <td><a href="/review/{{ r.id }}">{{ r.id }}</a></td>
+      <td>{{ r.target }}</td>
+      <td><strong>{{ r.state }}</strong></td>
+      <td>${{ "%.4f"|format(r.cost_usd) }}</td>
+      <td class="meta">{{ r.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>Nothing waits for a decision.</p>{% endif %}
+<h2>Recent</h2>
 <table>
   <thead><tr><th>Run</th><th>Target</th><th>State</th><th>Cost</th><th>Created</th></tr></thead>
   <tbody>

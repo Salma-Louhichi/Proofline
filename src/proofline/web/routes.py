@@ -113,8 +113,12 @@ async def login(
 @router.get("", response_class=HTMLResponse)
 async def index(request: Request) -> Response:
     reviewer = _guard(request)
-    runs = await _app(request).repo.list_runs(50)
-    return templates.TemplateResponse(request, "index.html", {"runs": runs, "reviewer": reviewer})
+    repo = _app(request).repo
+    waiting = await repo.waiting_runs()
+    recent = [r for r in await repo.list_runs(50) if r.id not in {w.id for w in waiting}]
+    return templates.TemplateResponse(
+        request, "index.html", {"waiting": waiting, "runs": recent, "reviewer": reviewer}
+    )
 
 
 @router.get("/{run_id}", response_class=HTMLResponse)
