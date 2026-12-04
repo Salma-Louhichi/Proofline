@@ -124,10 +124,13 @@ async def test_review_pages_end_to_end(client: httpx.AsyncClient, state: App) ->
     assert run_id in index.text
     page = await client.get(f"/review/{run_id}")
     assert "Discount is truncated instead of rounded" in page.text
-    assert 'hx-post="/review/' in page.text
     assert "/review/static/htmx.min.js" in page.text
 
     bug_id = (await state.repo.bug_reports(run_id))[0].id
+    # Every link and form on the page carries the run id (the bug cards once rendered
+    # /review//bugs/1 and /review//artifact?..., which answer 404).
+    assert f'hx-post="/review/{run_id}/bugs/{bug_id}"' in page.text
+    assert "/review//" not in page.text
     card = await client.post(
         f"/review/{run_id}/bugs/{bug_id}",
         data={"decision": "approve", "title": "Rounded down discount", "body": "edited body"},

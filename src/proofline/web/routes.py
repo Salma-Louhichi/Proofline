@@ -82,7 +82,14 @@ async def _page(request: Request, run_id: str, reviewer: str, **extra: Any) -> H
     return templates.TemplateResponse(
         request,
         "run.html",
-        {"run": run, "review": review, "plan": plan, "reviewer": reviewer, **extra},
+        {
+            "run": run,
+            "run_id": run.id,  # bug_card.html is also rendered alone, with only run_id
+            "review": review,
+            "plan": plan,
+            "reviewer": reviewer,
+            **extra,
+        },
     )
 
 
