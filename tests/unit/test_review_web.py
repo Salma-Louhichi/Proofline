@@ -124,10 +124,13 @@ async def test_review_pages_end_to_end(client: httpx.AsyncClient, state: App) ->
     assert run_id in index.text
     page = await client.get(f"/review/{run_id}")
     assert "Discount is truncated instead of rounded" in page.text
-    assert 'hx-post="/review/' in page.text
     assert "/review/static/htmx.min.js" in page.text
 
     bug_id = (await state.repo.bug_reports(run_id))[0].id
+    # Every link and form on the page carries the run id (the bug cards once rendered
+    # /review//bugs/1 and /review//artifact?..., which answer 404).
+    assert f'hx-post="/review/{run_id}/bugs/{bug_id}"' in page.text
+    assert "/review//" not in page.text
     card = await client.post(
         f"/review/{run_id}/bugs/{bug_id}",
         data={"decision": "approve", "title": "Rounded down discount", "body": "edited body"},
@@ -173,3 +176,18 @@ def test_keys_generate_cli(tmp_path: Path) -> None:
     again = CliRunner().invoke(app, ["keys", "generate", "--env-file", str(env)])
     assert "nothing" in again.output
     assert env.read_text() == text
+
+
+async def test_waiting_runs_are_listed_however_many_runs_came_after(
+    client: httpx.AsyncClient, state: App
+) -> None:
+    old = await awaiting(state)
+    newer = [await new_run(state.repo, state.registry) for _ in range(60)]
+    same = {"origin": "http://proofline"}
+    await client.post("/review/login", data={"name": "Salma", "token": TOKEN}, headers=same)
+    index = (await client.get("/review")).text
+    waiting, recent = index.split("<h2>Recent</h2>")
+    assert old in waiting
+    assert old not in recent
+    assert newer[-1] in recent
+    assert newer[0] not in index  # only the 50 most recent runs are listed below
