@@ -78,6 +78,7 @@ module "security" {
   location            = var.location
   resource_group_name = azurerm_resource_group.this.name
   key_vault_name      = "kv-proofline-${var.suffix}"
+  admin_object_ids    = var.key_vault_admin_object_ids
   secrets = merge(
     {
       "api-token"            = random_password.api_token.result

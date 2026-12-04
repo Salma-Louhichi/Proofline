@@ -27,3 +27,8 @@ variable "tracker_github_token" {
   sensitive = true
   default   = ""
 }
+variable "key_vault_admin_object_ids" {
+  description = "People who read secrets (GitHub variable KEY_VAULT_ADMIN_OBJECT_IDS, a JSON list)."
+  type        = list(string)
+  default     = []
+}

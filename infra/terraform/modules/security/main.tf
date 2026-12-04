@@ -14,11 +14,14 @@ resource "azurerm_key_vault" "this" {
   tags                       = var.tags
 }
 
-# Whoever runs Terraform (a person or the GitHub OIDC identity) manages secrets.
+# Whoever runs Terraform (a person or the GitHub OIDC identity) manages secrets,
+# and so do the named administrators, whoever applied last: without the second
+# set, a deploy from GitHub would remove the people's access.
 resource "azurerm_role_assignment" "deployer_secrets" {
+  for_each             = toset(concat([data.azurerm_client_config.current.object_id], var.admin_object_ids))
   scope                = azurerm_key_vault.this.id
   role_definition_name = "Key Vault Secrets Officer"
-  principal_id         = data.azurerm_client_config.current.object_id
+  principal_id         = each.value
 }
 
 resource "azurerm_key_vault_secret" "secrets" {
@@ -64,4 +67,9 @@ resource "azurerm_role_assignment" "github_secrets" {
   scope                = azurerm_key_vault.this.id
   role_definition_name = "Key Vault Secrets User"
   principal_id         = data.azurerm_user_assigned_identity.github.principal_id
+}
+
+moved {
+  from = azurerm_role_assignment.deployer_secrets
+  to   = azurerm_role_assignment.deployer_secrets["2146aa35-eaa9-44ba-b71c-b0b23854de4f"]
 }
