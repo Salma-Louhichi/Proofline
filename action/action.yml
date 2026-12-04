@@ -8,7 +8,7 @@ branding:
   color: green
 inputs:
   api-url:
-    description: Base URL of a Proofline API (e.g. https://ca-proofline-dev-api.<region>.azurecontainerapps.io)
+    description: Base URL of a Proofline API (e.g. https://proofline.<environment>.<region>.azurecontainerapps.io)
     required: true
   api-token:
     description: Proofline API token (store it as a secret, or fetch it from Key Vault in a previous step)

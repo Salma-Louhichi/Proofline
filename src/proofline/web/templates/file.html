@@ -1,7 +1,18 @@
-{% extends "base.html" %}
-{% block title %}{{ path }}{% endblock %}
+{% extends "_app.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ path }} · Proofline{% endblock %}
+{% block crumbs %}<span class="sep" aria-hidden="true">/</span><a class="mono" href="/review/{{ run_id }}">{{ run_id }}</a><span class="sep" aria-hidden="true">/</span><span class="here mono">{{ path.rsplit("/", 1)[-1] }}</span>{% endblock %}
 {% block content %}
-<p><a href="/review/{{ run_id }}">← Run {{ run_id }}</a></p>
-<h1><code>{{ path }}</code></h1>
-<pre>{{ content }}</pre>
+{% set lines = content.split("\n") %}
+<div class="page-head">
+  <div>
+    <h1 class="mono path-title">{{ path }}</h1>
+    <p class="sub"><span>Generated test module</span><span class="mono">{{ lines|length }} lines</span></p>
+  </div>
+  <a class="btn secondary sm" href="/review/{{ run_id }}">{{ icon("arrow-left") }}<span>Back to the run</span></a>
+</div>
+<div class="code" role="region" aria-label="Source of {{ path }}" tabindex="0">
+  <div class="gutter" aria-hidden="true">{% for _ in lines %}{{ loop.index }}<br>{% endfor %}</div>
+  <pre><code>{{ content }}</code></pre>
+</div>
 {% endblock %}

@@ -1,0 +1,16 @@
+{% extends "_layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ title }} · Proofline{% endblock %}
+{% block body_class %}app{% endblock %}
+{% block main %}
+<div class="wrap error-page">
+  <p class="code-n">Error {{ code }}</p>
+  <h1>{{ title }}</h1>
+  <p>{{ text }}</p>
+  <div class="actions">
+    {% if reviewer %}<a class="btn" href="/review">{{ icon("arrow-left") }}<span>Back to reviews</span></a>
+    {% else %}<a class="btn" href="/">{{ icon("arrow-left") }}<span>Back to the home page</span></a>{% endif %}
+    {% if code == 401 %}<a class="btn secondary" href="/review/login">Sign in</a>{% endif %}
+  </div>
+</div>
+{% endblock %}

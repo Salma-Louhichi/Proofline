@@ -1,63 +1,128 @@
-{% extends "base.html" %}
-{% block title %}{{ run.id }}{% endblock %}
+{% extends "_app.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Run {{ run.id }} · Proofline{% endblock %}
+{% block crumbs %}<span class="sep" aria-hidden="true">/</span><span class="here mono" aria-current="page">{{ run.id }}</span>{% endblock %}
 {% block content %}
-<h1>Run {{ run.id }}</h1>
-<p class="meta">{{ run.target }} · {{ run.config.model }} · state <strong>{{ run.state }}</strong> · ${{ "%.4f"|format(run.cost_usd) }}
-  {% if run.stop_reason %}· {{ run.stop_reason }}{% endif %}</p>
-{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% set summary = (run.execution or {}).get("summary") or {} %}
+{% set awaiting = run.state == "awaiting_approval" %}
+{% set live = run.state|tone == "live" %}
+{% set items = review.bugs|length + (1 if review.test_pr else 0) %}
+{% set decided = review.bugs|rejectattr("status", "equalto", "draft")|list|length + (1 if review.test_pr and review.test_pr.decision else 0) %}
+<div id="run"{% if live %} hx-get="/review/{{ run.id }}" hx-trigger="every 5s" hx-select="#run" hx-target="this" hx-swap="outerHTML"{% endif %}>
+<div class="page-head">
+  <div>
+    <h1>{{ run.target }} <span class="muted mono run-id">{{ run.id }}</span></h1>
+    <p class="sub">
+      <span class="status {{ run.state|tone }}">{{ run.state|label }}</span>
+      <span>{{ run.config.get("model", "") }}</span>
+      <span><time datetime="{{ run.created_at.isoformat() }}">{{ run.created_at|when }} UTC</time></span>
+      {% if run.stop_reason %}<span>{{ run.stop_reason }}</span>{% endif %}
+      {% if live %}<span class="muted">Updates every 5 seconds</span>{% endif %}
+    </p>
+  </div>
+  {% if items %}<p class="progress" aria-label="Decisions"><span class="mono num">{{ decided }} of {{ items }}</span> decided</p>{% endif %}
+</div>
 
-{% if review.plan_pending %}
-<h2>Gate 1: test plan ({{ plan.cases|length }} cases)</h2>
-<table>
-  <thead><tr><th>Case</th><th>Criterion</th><th>Type</th><th>Priority</th><th>Title</th></tr></thead>
-  <tbody>{% for c in plan.cases %}<tr><td>{{ c.id }}</td><td>{{ c.criterion_id }}</td><td>{{ c.type }}</td><td>{{ c.priority }}</td><td>{{ c.title }}</td></tr>{% endfor %}</tbody>
-</table>
-<form method="post" action="/review/{{ run.id }}/plan" class="row">
-  <button type="submit" name="decision" value="approve" class="approve">Approve plan</button>
-  <label for="plan-reason" class="visually-hidden">Reason for a rejection</label>
-  <input id="plan-reason" type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
-  <button type="submit" name="decision" value="reject" class="reject">Reject and cancel the run</button>
-</form>
+{% if message %}<div class="notice" role="status">{{ icon("check") }}<span>{{ message }}</span></div>{% endif %}
+{% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+
+<dl class="summary">
+  <div><dt>Tests passed</dt><dd>{% if summary %}{{ summary.passed }}<small> / {{ summary.total }}</small>{% else %}<span class="muted">n/a</span>{% endif %}</dd></div>
+  <div><dt>Failed</dt><dd>{% if summary %}{{ summary.failed + summary.get("errors", 0) }}{% else %}<span class="muted">n/a</span>{% endif %}</dd></div>
+  <div><dt>Bug reports</dt><dd>{{ review.bugs|length }}</dd></div>
+  <div><dt>Cost</dt><dd>{{ run.cost_usd|usd }}<small> · {{ run.llm_calls }} LLM calls</small></dd></div>
+</dl>
+
+{% if review.plan_pending and plan %}
+<section class="block" aria-labelledby="plan">
+  <div class="block-head"><h2 id="plan">Gate 1: test plan</h2><span class="count">{{ plan.cases|length }} cases</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Case</th><th scope="col">Criterion</th><th scope="col">Type</th><th scope="col">Priority</th><th scope="col">Title</th></tr></thead>
+      <tbody>{% for c in plan.cases %}<tr><td class="mono">{{ c.id }}</td><td class="mono">{{ c.criterion_id }}</td><td>{{ c.type }}</td><td>{{ c.priority }}</td><td>{{ c.title }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <form method="post" action="/review/{{ run.id }}/plan" class="actions gate">
+    <button class="btn" type="submit" name="decision" value="approve">{{ icon("check") }}<span>Approve plan</span></button>
+    <label for="plan-reason" class="visually-hidden">Reason for a rejection</label>
+    <input class="input" id="plan-reason" type="text" name="reason" maxlength="1000" placeholder="Reason, if you reject">
+    <button class="btn danger" type="submit" name="decision" value="reject">{{ icon("x") }}<span>Reject and cancel the run</span></button>
+  </form>
+</section>
 {% endif %}
 
 {% if review.needs_human %}
-<h2>Needs a human ({{ review.needs_human|length }})</h2>
-{% for f in review.needs_human %}
-<div class="card">
-  <div><code>{{ f.node_id }}</code></div>
-  <p class="meta">Analyst: {{ f.verdict or "?" }} at {{ "%.2f"|format(f.confidence or 0) }} · reruns {{ f.reruns|join(", ") }}</p>
-  <p>{{ f.summary }}</p>
-  <pre>{{ f.message }}</pre>
-  <form method="post" action="/review/{{ run.id }}/failures/{{ f.id }}" class="row">
-    {% for v in ["product_bug", "test_bug", "flaky", "environment"] %}
-    <button type="submit" name="verdict" value="{{ v }}">{{ v.replace("_", " ") }}</button>
-    {% endfor %}
-  </form>
-</div>
-{% endfor %}
+<section class="block" aria-labelledby="human">
+  <div class="block-head"><h2 id="human">Needs a human</h2><p>The Triage Analyst was not sure about these failures.</p></div>
+  {% for f in review.needs_human %}
+  <article class="card">
+    <div class="card-head">
+      <div>
+        <h3 class="mono node">{{ f.node_id }}</h3>
+        <p class="meta">
+          <span>Analyst: {{ (f.verdict or "unsure")|label }}{% if f.confidence is not none %} at {{ "%.2f"|format(f.confidence) }}{% endif %}</span>
+          {% set outcomes = f.reruns or [] %}
+          {% if outcomes %}<span class="reruns" aria-label="Reruns: {{ outcomes|join(', ') }}">{% for o in outcomes %}<i{% if o == "passed" %} class="ok"{% endif %}></i>{% endfor %}</span>{% endif %}
+        </p>
+      </div>
+      <span class="status wait">undecided</span>
+    </div>
+    <div class="card-body">
+      {% if f.summary %}<p>{{ f.summary }}</p>{% endif %}
+      {% if f.message %}<pre class="markdown">{{ f.message }}</pre>{% endif %}
+      <form method="post" action="/review/{{ run.id }}/failures/{{ f.id }}" class="actions">
+        <span class="label">This failure is a</span>
+        {% for v in ["product_bug", "test_bug", "flaky", "environment"] %}
+        <button class="btn {{ 'secondary' if v != 'product_bug' else '' }} sm" type="submit" name="verdict" value="{{ v }}">{{ v|label }}</button>
+        {% endfor %}
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</section>
 {% endif %}
 
-<h2>Bug reports ({{ review.bugs|length }})</h2>
-{% for bug in review.bugs %}{% set editable = run.state == "awaiting_approval" %}{% include "bug_card.html" %}
-{% else %}<p>No product bugs were confirmed in this run.</p>{% endfor %}
+<section class="block" aria-labelledby="bugs">
+  <div class="block-head"><h2 id="bugs">Bug reports</h2><span class="count">{{ review.bugs|length }}</span></div>
+  {% for bug in review.bugs %}{% set editable = awaiting %}{% include "bug_card.html" %}
+  {% else %}<div class="empty"><strong>No bug reports</strong>{% if live %}Reports appear once failures are triaged.{% else %}No product bug was confirmed in this run.{% endif %}</div>{% endfor %}
+</section>
 
 {% if review.test_pr %}
-<h2>Gate 2: test pull request</h2>
-<div class="card">
-  <p>{{ review.test_pr.files|length }} test modules · content hash <code>{{ review.test_pr.content_sha256[:12] }}</code>
-    {% if review.test_pr.decision %}· <span class="badge {{ review.test_pr.decision }}d">{{ review.test_pr.decision }}d</span>{% endif %}</p>
-  <ul>{% for path in review.test_pr.files %}<li><a href="/review/{{ run.id }}/files/{{ path }}"><code>{{ path }}</code></a></li>{% endfor %}</ul>
-  {% if not review.test_pr.decision and run.state == "awaiting_approval" %}
-  <form method="post" action="/review/{{ run.id }}/test-pr" class="row">
-    <button type="submit" name="decision" value="approve" class="approve">Approve pull request</button>
-    <label for="pr-reason" class="visually-hidden">Reason for a rejection</label>
-    <input id="pr-reason" type="text" name="reason" placeholder="Reason (for a rejection)" style="max-width:320px">
-    <button type="submit" name="decision" value="reject" class="reject">Reject</button>
-  </form>
-  {% endif %}
-</div>
+<section class="block" aria-labelledby="pr">
+  <div class="block-head"><h2 id="pr">Gate 2: test pull request</h2><span class="count">{{ review.test_pr.files|length }} modules</span></div>
+  <article class="card">
+    <div class="card-head">
+      <div>
+        <h3>Add the generated tests to the repository</h3>
+        <p class="meta"><span>Opened by tracker-mcp only after approval</span></p>
+      </div>
+      {% set d = review.test_pr.decision %}
+      <span class="status {{ 'pass' if d == 'approve' else 'fail' if d == 'reject' else 'wait' }}">{{ (d ~ 'd') if d else 'draft' }}</span>
+    </div>
+    <div class="card-body">
+      <ul class="files">{% for path in review.test_pr.files %}<li><a href="/review/{{ run.id }}/files/{{ path }}">{{ icon("file-code") }}<span>{{ path }}</span></a></li>{% endfor %}</ul>
+      {% if not review.test_pr.decision and awaiting %}
+      <form method="post" action="/review/{{ run.id }}/test-pr" class="actions">
+        <button class="btn" type="submit" name="decision" value="approve">{{ icon("check") }}<span>Approve pull request</span></button>
+        <label for="pr-reason" class="visually-hidden">Reason for a rejection</label>
+        <input class="input" id="pr-reason" type="text" name="reason" maxlength="1000" placeholder="Reason, if you reject">
+        <button class="btn danger" type="submit" name="decision" value="reject">{{ icon("x") }}<span>Reject</span></button>
+      </form>
+      {% endif %}
+    </div>
+    <p class="proofline" title="SHA-256 of every file in the pull request"><span>sha256</span><b>{{ review.test_pr.content_sha256[:16] }}</b></p>
+  </article>
+</section>
 {% endif %}
 
-{% if run.report %}<h2>Report</h2><pre>{{ run.report }}</pre>{% endif %}
+{% if run.report %}
+<section class="block" aria-labelledby="report">
+  <details class="report-box">
+    <summary><h2 id="report">Run report</h2><span class="count">report.md</span></summary>
+    <pre class="markdown report">{{ run.report }}</pre>
+  </details>
+</section>
+{% endif %}
+</div>
 {% endblock %}
