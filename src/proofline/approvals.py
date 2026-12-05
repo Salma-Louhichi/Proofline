@@ -37,6 +37,10 @@ class ApprovalClaims(BaseModel):
     content_sha256: str
     approver: str
     approved_at: datetime
+    # The signed-in person (their user id) and their organization; None for decisions
+    # made with the API token or from the CLI. Part of what is signed.
+    approver_id: str | None = None
+    org_id: str | None = None
 
 
 def content_hash(content: str) -> str:

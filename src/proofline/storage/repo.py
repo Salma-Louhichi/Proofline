@@ -35,6 +35,7 @@ from proofline.storage.models import (
     BugReport,
     Failure,
     Invitation,
+    Organization,
     Project,
     Run,
     RunEvent,
@@ -126,6 +127,9 @@ class Repository:
         """For tests and local SQLite. Deployments use Alembic migrations."""
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+        async with self.session() as s:  # what migration 0005 inserts
+            if await s.get(Organization, tenancy.DEFAULT_ORG) is None:
+                s.add(Organization(id=tenancy.DEFAULT_ORG, slug="default", name="Default"))
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:

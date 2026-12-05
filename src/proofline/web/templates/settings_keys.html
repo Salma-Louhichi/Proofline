@@ -1,0 +1,47 @@
+{% extends "_settings.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}API keys · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block heading %}API keys{% endblock %}
+{% block sub %}For CI and scripts: <code>Authorization: Bearer pl_…</code> acts for {{ viewer.org.name }} only. Keys are stored as hashes and shown once.{% endblock %}
+{% block panel %}
+{% if secret %}
+<div class="card secret" role="status">
+  <h2>Copy the key for “{{ new_key.name }}” now</h2>
+  <p class="quiet">It is not stored and cannot be shown again. If you lose it, revoke it and create another.</p>
+  <label class="visually-hidden" for="new-secret">New API key</label>
+  <input class="input mono" id="new-secret" type="text" readonly value="{{ secret }}">
+</div>
+{% endif %}
+<section class="block" aria-labelledby="keys">
+  <div class="block-head"><h2 id="keys">Keys</h2><span class="count">{{ keys|length }}</span></div>
+  {% if keys %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+      {% for key in keys %}
+        <tr>
+          <td>{{ key.name }}</td>
+          <td class="mono">{{ key.prefix }}…</td>
+          <td class="n">{{ key.created_at|when }}</td>
+          <td class="n">{{ key.last_used_at|when or "never" }}</td>
+          <td>{% if key.revoked_at %}<span class="status fail">revoked</span>{% else %}<span class="status pass">active</span>{% endif %}</td>
+          <td class="n">{% if not key.revoked_at %}<form class="inline" method="post" action="/settings/api-keys/{{ key.id }}/revoke"><button class="btn danger sm" type="submit">Revoke</button></form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>No keys yet</strong>Create one for your CI to start runs and read results.</div>
+  {% endif %}
+</section>
+<section class="block" aria-labelledby="new-key">
+  <div class="block-head"><h2 id="new-key">Create a key</h2></div>
+  <form class="card actions" method="post" action="/settings/api-keys">
+    <label class="visually-hidden" for="key-name">Name</label>
+    <input class="input" id="key-name" name="name" type="text" required maxlength="60" placeholder="GitHub Actions, staging deploy">
+    <button class="btn" type="submit">{{ icon("lock") }}<span>Create key</span></button>
+  </form>
+</section>
+{% endblock %}

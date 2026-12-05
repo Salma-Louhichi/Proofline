@@ -99,7 +99,7 @@ class Accounts:
                 .where(Membership.user_id == user_id)
                 .order_by(Organization.name)
             )
-            return [(org, role) for org, role in rows.tuples()]
+            return [(org, role) for org, role in rows]
 
     async def role(self, org_id: str, user_id: str) -> str | None:
         async with self.repo.session() as s:
@@ -114,7 +114,7 @@ class Accounts:
                 .where(Membership.org_id == org_id)
                 .order_by(User.email)
             )
-            return [(user, role) for user, role in rows.tuples()]
+            return [(user, role) for user, role in rows]
 
     async def set_role(self, org_id: str, user_id: str, role: Role | None) -> None:
         """Change a member's role, or remove them (role None). An organization always

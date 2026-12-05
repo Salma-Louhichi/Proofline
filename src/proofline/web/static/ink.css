@@ -347,6 +347,39 @@ tr.lead td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
 .report-box .markdown { margin: 0 20px 20px; max-height: none; }
 .auth-card .notice, .auth-card .alert { margin-top: 24px; }
 
+/* -- organizations, settings ---------------------------------------------- */
+
+.app-nav { margin-left: 24px; gap: 20px; }
+.app-nav + .who { margin-left: auto; }
+.org-name { color: var(--ink); font-weight: 500; white-space: nowrap; }
+.switch { display: flex; align-items: center; gap: 4px; }
+.switch .input, .inline .input { min-height: 32px; height: 32px; padding: 4px 8px; width: auto; font-size: 13px; }
+.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.narrow { max-width: 160px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); margin-bottom: 24px; }
+.tabs a { padding: 8px 12px; font-size: 14px; color: var(--ink-2); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); }
+.tabs + .notice, .tabs + .alert { margin-bottom: 24px; }
+.spaced { margin-top: 16px; }
+.secret { display: grid; gap: 12px; margin-bottom: 24px; border-color: color-mix(in srgb, var(--pass) 40%, transparent); }
+.secret h2 { font-size: 16px; }
+.secret .input { font-family: var(--mono); font-size: 13px; }
+.sso { margin-top: 32px; display: grid; gap: 12px; }
+.sso .btn { width: 100%; }
+.divider { display: flex; align-items: center; gap: 12px; margin: 28px 0 0; font-size: 12px; color: var(--ink-3); }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.auth-card .step { font: 400 12px/1 var(--mono); color: var(--ink-3); margin-bottom: 12px; }
+.verify { display: grid; gap: 12px; }
+.verify dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; font-size: 14px; }
+.verify dt { color: var(--ink-3); }
+.verify dd { margin: 0; font-family: var(--mono); font-size: 13px; word-break: break-all; }
+.form-grid { display: grid; gap: 20px; max-width: 720px; }
+.form-grid .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.check input { margin-top: 4px; }
+.file-input { font-size: 13px; }
+
 /* -- auth and errors ----------------------------------------------------- */
 
 .auth { display: grid; place-items: center; padding: 96px 24px; }

@@ -41,18 +41,26 @@ class ReviewState(BaseModel):
 
 
 def _sign(
-    settings: Settings, run_id: str, kind: Any, item_id: str, content: str, approver: str
+    settings: Settings,
+    run: Run,
+    kind: Any,
+    item_id: str,
+    content: str,
+    approver: str,
+    approver_id: str | None,
 ) -> tuple[str, str]:
     if settings.approval_private_key is None:
         raise ReviewError("approval signing key is not configured (proofline keys generate)")
     digest = content_hash(content)
     claims = ApprovalClaims(
-        run_id=run_id,
+        run_id=run.id,
         kind=kind,
         item_id=item_id,
         content_sha256=digest,
         approver=approver,
         approved_at=datetime.now(UTC),
+        approver_id=approver_id,
+        org_id=run.org_id,
     )
     return sign(settings.approval_private_key.get_secret_value(), claims), digest
 
@@ -144,11 +152,19 @@ async def decide_plan(
     approver: str,
     plan: dict[str, Any] | None = None,
     reason: str | None = None,
+    *,
+    approver_id: str | None = None,
 ) -> None:
     run = await _require(repo, run_id, RunState.PLAN_REVIEW)
     if decision == "reject":
         await repo.add_approval(
-            run_id, kind="plan", item_id="plan", decision="reject", approver=approver, reason=reason
+            run_id,
+            kind="plan",
+            item_id="plan",
+            decision="reject",
+            approver=approver,
+            user_id=approver_id,
+            reason=reason,
         )
         await repo.transition(run_id, RunState.CANCELLED, reason=f"plan rejected: {reason or ''}")
         return
@@ -159,13 +175,14 @@ async def decide_plan(
             raise ReviewError(f"edited plan is invalid: {exc}") from exc
         await repo.update_run(run_id, plan=edited.model_dump())
     final = plan if plan is not None else run.plan or {}
-    token, digest = _sign(settings, run_id, "plan", "plan", str(final), approver)
+    token, digest = _sign(settings, run, "plan", "plan", str(final), approver, approver_id)
     await repo.add_approval(
         run_id,
         kind="plan",
         item_id="plan",
         decision="approve",
         approver=approver,
+        user_id=approver_id,
         content_sha256=digest,
         token=token,
     )
@@ -183,8 +200,9 @@ async def decide_bug(
     title: str | None = None,
     body: str | None = None,
     reason: str | None = None,
+    approver_id: str | None = None,
 ) -> bool:
-    await _require(repo, run_id, RunState.AWAITING_APPROVAL)
+    run = await _require(repo, run_id, RunState.AWAITING_APPROVAL)
     bug = await repo.get_bug_report(bug_id)
     if bug.run_id != run_id:
         raise ReviewError("bug report belongs to another run")
@@ -198,12 +216,19 @@ async def decide_bug(
             item_id=str(bug_id),
             decision="reject",
             approver=approver,
+            user_id=approver_id,
             reason=reason,
         )
     else:
         final_title, final_body = title or bug.title, body or bug.body
         token, digest = _sign(
-            settings, run_id, "issue", str(bug_id), issue_content(final_title, final_body), approver
+            settings,
+            run,
+            "issue",
+            str(bug_id),
+            issue_content(final_title, final_body),
+            approver,
+            approver_id,
         )
         await repo.update_bug_report(bug_id, status="approved", title=final_title, body=final_body)
         await repo.add_approval(
@@ -212,6 +237,7 @@ async def decide_bug(
             item_id=str(bug_id),
             decision="approve",
             approver=approver,
+            user_id=approver_id,
             content_sha256=digest,
             token=token,
         )
@@ -225,6 +251,8 @@ async def decide_test_pr(
     decision: Decision,
     approver: str,
     reason: str | None = None,
+    *,
+    approver_id: str | None = None,
 ) -> bool:
     run = await _require(repo, run_id, RunState.AWAITING_APPROVAL)
     item = await _test_pr_item(repo, run)
@@ -235,13 +263,16 @@ async def decide_test_pr(
     token = digest = None
     if decision == "approve":
         files = await repo.test_files(run_id)
-        token, digest = _sign(settings, run_id, "test_pr", "suite", pr_content(files), approver)
+        token, digest = _sign(
+            settings, run, "test_pr", "suite", pr_content(files), approver, approver_id
+        )
     await repo.add_approval(
         run_id,
         kind="test_pr",
         item_id="suite",
         decision=decision,
         approver=approver,
+        user_id=approver_id,
         reason=reason,
         content_sha256=digest,
         token=token,

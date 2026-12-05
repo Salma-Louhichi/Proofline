@@ -38,6 +38,19 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///runs/proofline.db"
     # Bearer token for the REST API. The API refuses every request until it is set.
     api_token: SecretStr | None = None
+    # Sign-in. With an OpenID Connect provider (Entra ID, Auth0, ...) people sign in with
+    # their work account; without one, the API token signs you in as an owner of the
+    # default organization (local use). public_url builds the callback address.
+    public_url: str | None = None
+    session_secret: SecretStr | None = None  # signs the short-lived sign-in state cookie
+    oidc_issuer: str | None = None  # https://login.microsoftonline.com/<tenant>/v2.0
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
+    oidc_provider_name: str = "your identity provider"  # "Microsoft", "Auth0", ...
+    oidc_trust_email: bool = False  # Entra ID: emails are managed by the tenant
+    token_sign_in: bool = True  # turn off in production once SSO works
+    # Projects (customer apps) may not point at private or link-local addresses.
+    allow_private_targets: bool = False
     worker_lease_s: float = 30.0
     # Where generated tests run: local Docker, or Azure Container Apps Jobs (ADR-012).
     sandbox_backend: str = "docker"
@@ -73,6 +86,11 @@ class Settings(BaseSettings):
         "search_endpoint",
         "search_api_key",
         "applicationinsights_connection_string",
+        "public_url",
+        "session_secret",
+        "oidc_issuer",
+        "oidc_client_id",
+        "oidc_client_secret",
         mode="before",
     )
     @classmethod

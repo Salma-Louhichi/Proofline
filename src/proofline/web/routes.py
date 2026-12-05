@@ -8,14 +8,12 @@ Content-Security-Policy: no inline script or style, nothing from another origin.
 
 from __future__ import annotations
 
-import secrets
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
-from urllib.parse import quote, urlparse
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, FastAPI, Form, HTTPException, Query, Request
+from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import (
     FileResponse,
@@ -29,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from proofline import __version__
+from proofline import __version__, tenancy
 from proofline.agents.planner import TestPlan
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
 from proofline.review import (
@@ -43,10 +41,13 @@ from proofline.review import (
     review_state,
 )
 from proofline.storage.repo import RunNotFoundError
-from proofline.wiring import App
+from proofline.web.auth import Viewer, app_of, require, viewer
+from proofline.web.auth import router as auth_router
+from proofline.web.settings import router as settings_router
 
-TOKEN_COOKIE = "proofline_review"  # noqa: S105 (cookie name, not a secret)
-NAME_COOKIE = "proofline_reviewer"
+if TYPE_CHECKING:
+    from proofline.wiring import App
+
 _HERE = Path(__file__).parent
 REVIEW = "/review"
 
@@ -104,51 +105,10 @@ _HEADERS = {
 
 
 def _app(request: Request) -> App:
-    state: App = request.app.state.proofline
-    return state
+    return app_of(request)
 
 
-def _reviewer(request: Request) -> str | None:
-    """The reviewer's name if the cookie holds the valid API token, else None."""
-    expected = _app(request).settings.api_token
-    token = request.cookies.get(TOKEN_COOKIE, "")
-    if expected is None or not secrets.compare_digest(
-        token.encode(), expected.get_secret_value().encode()
-    ):
-        return None
-    return request.cookies.get(NAME_COOKIE, "reviewer")[:60] or "reviewer"
-
-
-def _same_origin(request: Request) -> None:
-    source = request.headers.get("origin") or request.headers.get("referer")
-    if not source or urlparse(source).netloc != request.url.netloc:
-        raise HTTPException(403, "cross-site request refused")
-
-
-def _safe_next(target: str | None) -> str:
-    """Only a path inside the review pages, never another site (``//evil`` or ``/\\evil``)."""
-    if not target or not target.startswith(REVIEW) or "\\" in target:
-        return REVIEW
-    parsed = urlparse(target)
-    if parsed.scheme or parsed.netloc:
-        return REVIEW
-    return target
-
-
-def _guard(request: Request, *, post: bool = False) -> str:
-    if post:
-        _same_origin(request)
-    reviewer = _reviewer(request)
-    if reviewer is None:
-        here = request.url.path
-        location = "/review/login"
-        if here != REVIEW and not post:
-            location += "?next=" + quote(here, safe="/")
-        raise HTTPException(303, headers={"Location": location})
-    return reviewer
-
-
-async def _page(request: Request, run_id: str, reviewer: str, **extra: Any) -> HTMLResponse:
+async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> HTMLResponse:
     app = _app(request)
     try:
         run = await app.repo.get_run(run_id)
@@ -164,7 +124,8 @@ async def _page(request: Request, run_id: str, reviewer: str, **extra: Any) -> H
             "run_id": run.id,  # bug_card.html is also rendered alone, with only run_id
             "review": review,
             "plan": plan,
-            "reviewer": reviewer,
+            "viewer": person,
+            "reviewer": person.name,
             **extra,
         },
     )
@@ -176,7 +137,7 @@ async def _page(request: Request, run_id: str, reviewer: str, **extra: Any) -> H
 @site.get("/", response_class=HTMLResponse)
 async def landing(request: Request) -> Response:
     return templates.TemplateResponse(
-        request, "landing.html", {"signed_in": _reviewer(request) is not None}
+        request, "landing.html", {"signed_in": await viewer(request) is not None}
     )
 
 
@@ -185,90 +146,25 @@ async def robots() -> str:
     return "User-agent: *\nAllow: /$\nDisallow: /review\nDisallow: /api\n"
 
 
-# -- sign in and out -----------------------------------------------------------
-
-
-def _login_page(
-    request: Request, *, next_url: str, name: str = "", status_code: int = 200, **extra: Any
-) -> Response:
-    return templates.TemplateResponse(
-        request,
-        "login.html",
-        {"reviewer": None, "next": next_url, "name": name, **extra},
-        status_code=status_code,
-    )
-
-
-@router.get("/login", response_class=HTMLResponse)
-async def login_form(
-    request: Request,
-    next_url: Annotated[str | None, Query(alias="next")] = None,
-    signed_out: bool = False,
-) -> Response:
-    target = _safe_next(next_url)
-    if _reviewer(request) is not None:
-        return RedirectResponse(target, status_code=303)
-    return _login_page(
-        request,
-        next_url=target,
-        name=request.cookies.get(NAME_COOKIE, "")[:60],
-        message="You are signed out." if signed_out else None,
-    )
-
-
-@router.post("/login")
-async def login(
-    request: Request,
-    name: Annotated[str, Form(max_length=60)],
-    token: Annotated[str, Form(max_length=512)],
-    next_url: Annotated[str | None, Form(alias="next")] = None,
-) -> Response:
-    _same_origin(request)
-    target = _safe_next(next_url)
-    expected = _app(request).settings.api_token
-    if expected is None or not secrets.compare_digest(
-        token.encode(), expected.get_secret_value().encode()
-    ):
-        return _login_page(
-            request,
-            next_url=target,
-            name=name.strip(),
-            error="That token does not match the API token of this deployment.",
-            status_code=401,
-        )
-    response = RedirectResponse(target, status_code=303)
-    secure = request.url.scheme == "https"
-    for key, value in ((TOKEN_COOKIE, token), (NAME_COOKIE, name.strip()[:60])):
-        response.set_cookie(key, value, httponly=True, samesite="strict", secure=secure)
-    return response
-
-
-@router.post("/logout")
-async def logout(request: Request) -> Response:
-    _same_origin(request)
-    response = RedirectResponse("/review/login?signed_out=true", status_code=303)
-    # The name stays, so the next sign-in on this browser is prefilled.
-    response.delete_cookie(TOKEN_COOKIE, httponly=True, samesite="strict")
-    return response
-
-
 # -- review pages --------------------------------------------------------------
 
 
 @router.get("", response_class=HTMLResponse)
 async def index(request: Request) -> Response:
-    reviewer = _guard(request)
+    person = await require(request)
     repo = _app(request).repo
     waiting = await repo.waiting_runs()
     recent = [r for r in await repo.list_runs(50) if r.id not in {w.id for w in waiting}]
     return templates.TemplateResponse(
-        request, "index.html", {"waiting": waiting, "runs": recent, "reviewer": reviewer}
+        request,
+        "index.html",
+        {"waiting": waiting, "runs": recent, "viewer": person, "reviewer": person.name},
     )
 
 
 @router.get("/{run_id}", response_class=HTMLResponse)
 async def run_page(request: Request, run_id: str) -> Response:
-    return await _page(request, run_id, _guard(request))
+    return await _page(request, run_id, await require(request))
 
 
 @router.post("/{run_id}/plan", response_class=HTMLResponse)
@@ -278,13 +174,21 @@ async def plan_decision(
     decision: Annotated[Decision, Form()],
     reason: Annotated[str | None, Form()] = None,
 ) -> Response:
-    reviewer = _guard(request, post=True)
+    person = await require(request, "review", post=True)
     app = _app(request)
     try:
-        await decide_plan(app.repo, app.settings, run_id, decision, reviewer, reason=reason)
+        await decide_plan(
+            app.repo,
+            app.settings,
+            run_id,
+            decision,
+            person.name,
+            reason=reason,
+            approver_id=person.approver_id,
+        )
     except ReviewError as exc:
-        return await _page(request, run_id, reviewer, error=str(exc))
-    return await _page(request, run_id, reviewer, message=f"Plan {decision}d.")
+        return await _page(request, run_id, person, error=str(exc))
+    return await _page(request, run_id, person, message=f"Plan {decision}d.")
 
 
 @router.post("/{run_id}/bugs/{bug_id}", response_class=HTMLResponse)
@@ -297,7 +201,7 @@ async def bug_decision(
     body: Annotated[str | None, Form()] = None,
     reason: Annotated[str | None, Form()] = None,
 ) -> Response:
-    reviewer = _guard(request, post=True)
+    person = await require(request, "review", post=True)
     app = _app(request)
     try:
         await decide_bug(
@@ -306,10 +210,11 @@ async def bug_decision(
             run_id,
             bug_id,
             decision,
-            reviewer,
+            person.name,
             title=title,
             body=body,
             reason=reason,
+            approver_id=person.approver_id,
         )
     except (ReviewError, KeyError) as exc:
         review = await review_state(app.repo, run_id)
@@ -340,45 +245,63 @@ async def pr_decision(
     decision: Annotated[Decision, Form()],
     reason: Annotated[str | None, Form()] = None,
 ) -> Response:
-    reviewer = _guard(request, post=True)
+    person = await require(request, "review", post=True)
     app = _app(request)
     try:
-        await decide_test_pr(app.repo, app.settings, run_id, decision, reviewer, reason)
+        await decide_test_pr(
+            app.repo,
+            app.settings,
+            run_id,
+            decision,
+            person.name,
+            reason,
+            approver_id=person.approver_id,
+        )
     except ReviewError as exc:
-        return await _page(request, run_id, reviewer, error=str(exc))
-    return await _page(request, run_id, reviewer, message=f"Test pull request {decision}d.")
+        return await _page(request, run_id, person, error=str(exc))
+    return await _page(request, run_id, person, message=f"Test pull request {decision}d.")
 
 
 @router.post("/{run_id}/failures/{failure_id}", response_class=HTMLResponse)
 async def failure_verdict(
     request: Request, run_id: str, failure_id: int, verdict: Annotated[HumanVerdict, Form()]
 ) -> Response:
-    reviewer = _guard(request, post=True)
+    person = await require(request, "review", post=True)
     app = _app(request)
     try:
-        await resolve_failure(app.repo, run_id, failure_id, verdict, reviewer)
+        await resolve_failure(app.repo, run_id, failure_id, verdict, person.name)
     except ReviewError as exc:
-        return await _page(request, run_id, reviewer, error=str(exc))
-    return await _page(request, run_id, reviewer, message=f"Recorded: {verdict}.")
+        return await _page(request, run_id, person, error=str(exc))
+    return await _page(request, run_id, person, message=f"Recorded: {verdict}.")
 
 
 @router.get("/{run_id}/files/{path:path}", response_class=HTMLResponse)
 async def test_file(request: Request, run_id: str, path: str) -> Response:
-    reviewer = _guard(request)
-    files = await _app(request).repo.test_files(run_id)
+    person = await require(request)
+    files = await _app(request).repo.test_files(run_id)  # empty for another org's run
     if path not in files:
         raise HTTPException(404, "no such test file")
     return templates.TemplateResponse(
         request,
         "file.html",
-        {"run_id": run_id, "path": path, "content": files[path], "reviewer": reviewer},
+        {
+            "run_id": run_id,
+            "path": path,
+            "content": files[path],
+            "viewer": person,
+            "reviewer": person.name,
+        },
     )
 
 
 @router.get("/{run_id}/artifact")
 async def artifact(request: Request, run_id: str, path: str) -> Response:
-    """Screenshots only, and only from inside this run's artifacts folder."""
-    _guard(request)
+    """Screenshots only, from inside this run's artifacts folder, for its own organization."""
+    await require(request)
+    try:
+        await _app(request).repo.get_run(run_id)  # scoped: another org's run is not found
+    except RunNotFoundError as exc:
+        raise HTTPException(404, "no such artifact") from exc
     run_dir = (_app(request).engine.runs_dir / run_id).resolve()
     target = (run_dir / path).resolve()
     if not target.is_relative_to(run_dir / "artifacts") or target.suffix != ".png":
@@ -403,12 +326,17 @@ def _wants_json(request: Request) -> bool:
     return path.startswith("/api") or request.headers.get("hx-request") == "true"
 
 
-def _error_page(request: Request, code: int) -> Response:
+async def _name(request: Request) -> str | None:
+    person = await viewer(request)
+    return person.name if person else None
+
+
+async def _error_page(request: Request, code: int) -> Response:
     title, text = _ERRORS.get(code, ("Request failed", "The request could not be completed."))
     return templates.TemplateResponse(
         request,
         "error.html",
-        {"code": code, "title": title, "text": text, "reviewer": _reviewer(request)},
+        {"code": code, "title": title, "text": text, "reviewer": await _name(request)},
         status_code=code,
     )
 
@@ -416,6 +344,8 @@ def _error_page(request: Request, code: int) -> Response:
 def install(api: FastAPI) -> None:
     """Mount the site, the review pages, static files, HTML errors and security headers."""
     api.include_router(site)
+    api.include_router(auth_router)
+    api.include_router(settings_router)
     api.include_router(router)
     api.mount("/static", static, name="static")
 
@@ -425,19 +355,29 @@ def install(api: FastAPI) -> None:
             return RedirectResponse(exc.headers["Location"], status_code=exc.status_code)
         if _wants_json(request):
             return await http_exception_handler(request, exc)
-        return _error_page(request, exc.status_code)
+        return await _error_page(request, exc.status_code)
+
+    @api.exception_handler(RunNotFoundError)
+    async def run_not_found(request: Request, exc: RunNotFoundError) -> Response:
+        """Another organization's run is indistinguishable from one that does not exist."""
+        if _wants_json(request):
+            return JSONResponse({"detail": "run not found"}, status_code=404)
+        return await _error_page(request, 404)
 
     @api.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception) -> Response:
         if _wants_json(request):
             return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
-        return _error_page(request, 500)
+        return await _error_page(request, 500)
 
     @api.middleware("http")
     async def security_headers(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        response = await call_next(request)
+        # Fail closed: a request sees no organization's data until it is authenticated
+        # (auth.require for pages, the API key dependency for /api).
+        with tenancy.acting_for(tenancy.DENIED):
+            response = await call_next(request)
         path = request.url.path
         if not path.startswith(("/docs", "/redoc", "/openapi.json")):
             for key, value in _HEADERS.items():

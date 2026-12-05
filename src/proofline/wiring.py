@@ -16,9 +16,11 @@ from proofline.rag.azure_search import AzureSearchStore
 from proofline.rag.embeddings import OpenAIEmbedder
 from proofline.rag.store import JsonFileStore, PgVectorStore, VectorStore
 from proofline.runner.sandbox import reap_containers
+from proofline.storage.accounts import Accounts
 from proofline.storage.migrate import upgrade_async
 from proofline.storage.repo import Repository, make_engine
 from proofline.telemetry import setup as setup_tracing
+from proofline.web.oidc import OIDCClient
 
 if TYPE_CHECKING:
     from proofline.llm.budget import Budget
@@ -61,6 +63,11 @@ class App:
     repo: Repository
     registry: TargetRegistry
     engine: Engine
+    oidc: OIDCClient | None = None
+
+    @property
+    def accounts(self) -> Accounts:
+        return Accounts(self.repo)
 
     def worker(self, **kwargs: Any) -> Worker:
         async def reap(run_id: str) -> int:
@@ -130,4 +137,12 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
         embedder=embedder,
         vector_store=store,
     )
-    return App(settings, repo, registry, engine)
+    oidc = None
+    if settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret:
+        oidc = OIDCClient(
+            issuer=settings.oidc_issuer,
+            client_id=settings.oidc_client_id,
+            client_secret=settings.oidc_client_secret.get_secret_value(),
+            trust_email=settings.oidc_trust_email,
+        )
+    return App(settings, repo, registry, engine, oidc)
