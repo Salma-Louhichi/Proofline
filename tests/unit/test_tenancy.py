@@ -49,10 +49,16 @@ async def test_each_organization_sees_only_its_runs(repo: Repository) -> None:
         with pytest.raises(RunNotFoundError):
             await repo.get_run(run_g)
         assert await repo.bug_reports(run_g) == []
+        bug_id = await _bug_id(repo, run_g, globex)
         with pytest.raises(KeyError):
-            await repo.get_bug_report(await _bug_id(repo, run_g, globex))
+            await repo.get_bug_report(bug_id)
     with tenancy.system():
         assert {r.id for r in await repo.list_runs()} == {run_a, run_g}
+
+
+async def _insert(repo: Repository, row: BugReport) -> None:
+    async with repo.session() as s:
+        s.add(row)
 
 
 async def _bug_id(repo: Repository, run_id: str, org: str) -> int:
@@ -80,9 +86,9 @@ async def test_rows_are_stamped_and_cross_org_inserts_refused(repo: Repository) 
     with tenancy.acting_for(acme):
         report = await repo.add_bug_report(run_a, title="t", severity="minor", body="b")
         assert report.org_id == acme
+        forged = BugReport(org_id=globex, run_id=run_a, title="x", severity="minor", body="b")
         with pytest.raises(tenancy.TenancyError):
-            async with repo.session() as s:
-                s.add(BugReport(org_id=globex, run_id=run_a, title="x", severity="minor", body="b"))
+            await _insert(repo, forged)
     # System scope (the worker) takes the organization from the run.
     event_org = None
     await repo.record(run_a, "note")

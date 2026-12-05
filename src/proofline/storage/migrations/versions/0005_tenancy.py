@@ -31,6 +31,7 @@ DEFAULT_ORG = "org_default"
 # Tables that hold customer data and are scoped by org_id.
 RUN_TABLES = ("runs", "run_events", "story_work", "test_files", "failures", "bug_reports",
               "approvals")  # fmt: skip
+ORG_ID = "organizations.id"
 TENANT_TABLES = (*RUN_TABLES, "projects", "api_keys", "invitations")
 POLICY = (
     "current_setting('app.scope', true) = 'system' OR org_id = current_setting('app.org_id', true)"
@@ -66,7 +67,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.String(length=32), nullable=False),
         sa.Column("role", sa.String(length=12), nullable=False),
         sa.Column("created_at", UTC(), nullable=False),
-        sa.ForeignKeyConstraint(["org_id"], ["organizations.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["org_id"], [ORG_ID], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("org_id", "user_id"),
     )
@@ -79,7 +80,7 @@ def upgrade() -> None:
         sa.Column("role", sa.String(length=12), nullable=False),
         sa.Column("invited_by", sa.String(length=32), nullable=True),
         sa.Column("created_at", UTC(), nullable=False),
-        sa.ForeignKeyConstraint(["org_id"], ["organizations.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["org_id"], [ORG_ID], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("org_id", "email"),
     )
@@ -92,7 +93,7 @@ def upgrade() -> None:
         sa.Column("org_id", sa.String(length=32), nullable=True),
         sa.Column("created_at", UTC(), nullable=False),
         sa.Column("expires_at", UTC(), nullable=False),
-        sa.ForeignKeyConstraint(["org_id"], ["organizations.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["org_id"], [ORG_ID], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id_sha256"),
     )
@@ -108,7 +109,7 @@ def upgrade() -> None:
         sa.Column("created_at", UTC(), nullable=False),
         sa.Column("last_used_at", UTC(), nullable=True),
         sa.Column("revoked_at", UTC(), nullable=True),
-        sa.ForeignKeyConstraint(["org_id"], ["organizations.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["org_id"], [ORG_ID], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("secret_sha256"),
     )
@@ -130,7 +131,7 @@ def upgrade() -> None:
         sa.Column("created_by", sa.String(length=32), nullable=True),
         sa.Column("created_at", UTC(), nullable=False),
         sa.Column("updated_at", UTC(), nullable=False),
-        sa.ForeignKeyConstraint(["org_id"], ["organizations.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["org_id"], [ORG_ID], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("org_id", "slug"),
     )

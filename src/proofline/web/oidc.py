@@ -69,7 +69,7 @@ def unseal(secret: str, token: str) -> dict[str, Any]:
         if not hmac.compare_digest(expected, _unb64(mac)):
             raise SignInError("sign-in state was tampered with")
         payload: dict[str, Any] = json.loads(_unb64(body))
-    except (ValueError, json.JSONDecodeError) as exc:
+    except ValueError as exc:  # json.JSONDecodeError included
         raise SignInError("sign-in state is unreadable") from exc
     if payload.get("exp", 0) < time.time():
         raise SignInError("sign-in took too long; try again")

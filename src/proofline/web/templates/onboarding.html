@@ -19,7 +19,7 @@
     <form method="post" action="/onboarding">
       <div class="field">
         <label for="org-name">Organization name</label>
-        <input class="input" id="org-name" name="name" type="text" required minlength="2" maxlength="80" autocomplete="organization" value="{{ value or '' }}" autofocus>
+        <input class="input" id="org-name" name="name" type="text" required minlength="2" maxlength="80" autocomplete="organization" value="{{ value or '' }}">
         <span class="hint">Usually your company. You can invite your team next.</span>
       </div>
       <button class="btn lg" type="submit"><span>Create organization</span>{{ icon("arrow-right") }}</button>

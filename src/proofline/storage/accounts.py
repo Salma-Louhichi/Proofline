@@ -132,7 +132,11 @@ class Accounts:
                 if (owners or 0) <= 1:
                     raise AccountError("An organization needs at least one owner.")
             if role is None:
-                await s.delete(membership)
+                await s.execute(
+                    delete(Membership).where(
+                        Membership.org_id == org_id, Membership.user_id == user_id
+                    )
+                )
             else:
                 membership.role = role
 

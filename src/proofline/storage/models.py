@@ -51,9 +51,12 @@ class Base(DeclarativeBase):
     type_annotation_map = {dict[str, Any]: JSON, datetime: UTCDateTime()}  # noqa: RUF012
 
 
+ORG_ID = "organizations.id"
+
+
 def org_column() -> Mapped[str]:
     """The owning organization. Filled from the current scope (tenancy.py) when omitted."""
-    return mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    return mapped_column(ForeignKey(ORG_ID, ondelete="CASCADE"), index=True)
 
 
 # -- organizations, people, access ---------------------------------------------
@@ -86,9 +89,7 @@ class User(Base):
 class Membership(Base):
     __tablename__ = "memberships"
 
-    org_id: Mapped[str] = mapped_column(
-        ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
-    )
+    org_id: Mapped[str] = mapped_column(ForeignKey(ORG_ID, ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
@@ -118,7 +119,7 @@ class WebSession(Base):
     id_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     org_id: Mapped[str | None] = mapped_column(
-        ForeignKey("organizations.id", ondelete="SET NULL"), default=None
+        ForeignKey(ORG_ID, ondelete="SET NULL"), default=None
     )
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     expires_at: Mapped[datetime] = mapped_column()

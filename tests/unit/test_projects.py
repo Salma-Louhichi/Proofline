@@ -82,8 +82,9 @@ async def test_a_well_known_file_proves_the_domain(net: FakeInternet) -> None:
 async def test_anything_else_is_not_proof(net: FakeInternet, served: httpx.Response) -> None:
     net.txt["_proofline.acme.com"] = ["proofline-verification=wrong", "v=spf1 -all"]
     net.files["https://acme.com/.well-known/proofline-verification.txt"] = served
+    verifier = net.verifier()
     with pytest.raises(VerificationError, match="no TXT record"):
-        await net.verifier().verify("https://acme.com", "tok")
+        await verifier.verify("https://acme.com", "tok")
     assert "https://evil.test/token.txt" not in net.fetched  # redirects are not followed
 
 
@@ -102,8 +103,9 @@ async def test_private_addresses_are_refused_before_any_request(
 ) -> None:
     if ips is not None:
         net.ips[url.split("//")[1]] = ips
+    verifier = net.verifier()
     with pytest.raises(VerificationError, match="private address"):
-        await net.verifier().verify(url, "tok")
+        await verifier.verify(url, "tok")
     assert net.fetched == []
 
 

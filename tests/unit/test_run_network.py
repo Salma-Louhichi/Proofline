@@ -121,10 +121,9 @@ async def test_a_project_whose_dns_now_points_inside_is_refused_and_cleaned_up(
     address: str,
 ) -> None:
     docker = FakeDocker()
+    net = networks(docker, ips=[address])
     with pytest.raises(PolicyViolation, match="private address"):
-        await networks(docker, ips=[address]).ensure(
-            run_id="r3", org_id="org_acme", target=SHOP, registered=False
-        )
+        await net.ensure(run_id="r3", org_id="org_acme", target=SHOP, registered=False)
     assert not docker.ran("run")
     assert "proofline-run-r3" not in docker.networks  # nothing left behind
 

@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 SESSION_COOKIE = "proofline_session"
 LOGIN_COOKIE = "proofline_login"
 NAME_COOKIE = "proofline_reviewer"  # prefills the token sign-in form; not a credential
-TOKEN_ISSUER = "proofline:api-token"  # noqa: S105 (an issuer name, not a secret)
+TOKEN_ISSUER = "proofline:api-token"  # noqa: S105  # an issuer name, not a secret
 REVIEW = "/review"
 LOGIN = "/review/login"
 

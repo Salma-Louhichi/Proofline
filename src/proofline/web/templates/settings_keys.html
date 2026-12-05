@@ -5,7 +5,7 @@
 {% block sub %}For CI and scripts: <code>Authorization: Bearer pl_…</code> acts for {{ viewer.org.name }} only. Keys are stored as hashes and shown once.{% endblock %}
 {% block panel %}
 {% if secret %}
-<div class="card secret" role="status">
+<div class="card secret">
   <h2>Copy the key for “{{ new_key.name }}” now</h2>
   <p class="quiet">It is not stored and cannot be shown again. If you lose it, revoke it and create another.</p>
   <label class="visually-hidden" for="new-secret">New API key</label>

@@ -11,7 +11,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.exc import DBAPIError
 
 from proofline import tenancy
@@ -93,15 +93,12 @@ async def test_raw_sql_cannot_cross_organizations(repo: Repository) -> None:
             deleted = await s.execute(text("DELETE FROM runs WHERE id = :id"), {"id": run_g})
             assert deleted.rowcount == 0  # type: ignore[attr-defined]
 
+    forged = text(
+        "INSERT INTO run_events (org_id, run_id, at, kind, detail) "
+        "VALUES (:org, :run, now(), 'forged', '{}')"
+    )
     with tenancy.acting_for(acme), pytest.raises(DBAPIError, match="row-level security"):
-        async with repo.session() as s:
-            await s.execute(
-                text(
-                    "INSERT INTO run_events (org_id, run_id, at, kind, detail) "
-                    "VALUES (:org, :run, now(), 'forged', '{}')"
-                ),
-                {"org": globex, "run": run_g},
-            )
+        await _sql(repo, forged, {"org": globex, "run": run_g})
 
     with tenancy.acting_for(tenancy.DENIED):
         async with repo.session() as s:
@@ -116,7 +113,13 @@ async def test_raw_sql_cannot_cross_organizations(repo: Repository) -> None:
         assert (await repo.get_run(run_g)).stop_reason is None
 
 
+async def _sql(
+    repo: Repository, statement: TextClause, params: dict[str, str] | None = None
+) -> None:
+    async with repo.session() as s:
+        await s.execute(statement, params or {})
+
+
 async def test_the_application_role_cannot_switch_off_the_policies(repo: Repository) -> None:
     with tenancy.acting_for(tenancy.DENIED), pytest.raises(DBAPIError):
-        async with repo.session() as s:
-            await s.execute(text("ALTER TABLE runs DISABLE ROW LEVEL SECURITY"))
+        await _sql(repo, text("ALTER TABLE runs DISABLE ROW LEVEL SECURITY"))

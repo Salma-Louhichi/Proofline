@@ -86,6 +86,8 @@ templates = Jinja2Templates(directory=str(_HERE / "templates"))
 templates.env.globals["version"] = __version__
 templates.env.filters.update(usd=usd, when=when, tone=tone, label=label)
 templates.env.tests["match_png"] = lambda path: str(path).lower().endswith(".png")
+NO_ARTIFACT = "no such artifact"
+
 router = APIRouter(prefix=REVIEW, include_in_schema=False)
 site = APIRouter(include_in_schema=False)
 static = StaticFiles(directory=_HERE / "static")
@@ -301,13 +303,13 @@ async def artifact(request: Request, run_id: str, path: str) -> Response:
     try:
         await _app(request).repo.get_run(run_id)  # scoped: another org's run is not found
     except RunNotFoundError as exc:
-        raise HTTPException(404, "no such artifact") from exc
+        raise HTTPException(404, NO_ARTIFACT) from exc
     run_dir = (_app(request).engine.runs_dir / run_id).resolve()
     target = (run_dir / path).resolve()
     if not target.is_relative_to(run_dir / "artifacts") or target.suffix != ".png":
-        raise HTTPException(404, "no such artifact")
+        raise HTTPException(404, NO_ARTIFACT)
     if not target.is_file():
-        raise HTTPException(404, "no such artifact")
+        raise HTTPException(404, NO_ARTIFACT)
     return FileResponse(target, media_type="image/png")
 
 
