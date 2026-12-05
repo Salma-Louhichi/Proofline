@@ -58,26 +58,31 @@ Terraform always sets `PROOFLINE_PUBLIC_URL` (the app's address, or
 `public_url` for a custom domain) and a generated session secret in Key
 Vault. The provider is optional: without it, only the API-token sign-in exists.
 
-**Microsoft Entra ID.** In the Azure portal: *Entra ID → App registrations →
-New registration*, platform *Web*, redirect URI
-`<public address>/auth/callback`. Then *Certificates & secrets → New client
-secret*. In `dev.tfvars`:
+**Microsoft Entra ID.** In the Azure portal: *Microsoft Entra ID → App
+registrations → New registration*, *Accounts in this organizational directory
+only*, platform *Web*, redirect URI `<public address>/auth/callback`. Then
+*Certificates & secrets → New client secret*.
 
-```hcl
-oidc_issuer        = "https://login.microsoftonline.com/<directory (tenant) id>/v2.0"
-oidc_client_id     = "<application (client) id>"
-oidc_client_secret = "<client secret value>"
-oidc_provider_name = "Microsoft"
-oidc_trust_email   = true   # work accounts have no email_verified claim
-```
+**Auth0.** *Applications → Create application → Regular web applications*.
+Add `<public address>/auth/callback` to *Allowed Callback URLs*. Auth0 sends
+`email_verified`, so leave the email trust off.
 
-**Auth0.** *Applications → Create application → Regular web application*.
-Add `<public address>/auth/callback` to *Allowed Callback URLs*. Then
-`oidc_issuer = "https://<tenant>.<region>.auth0.com/"` with the application's
-client id and secret, and `oidc_provider_name = "Auth0"`. Auth0 sends
-`email_verified`, so leave `oidc_trust_email` off.
+Deploys run in GitHub Actions, so the values go to the repository (*Settings →
+Secrets and variables → Actions*), where `deploy.yml` passes them to Terraform:
 
-`terraform apply`, then open `/review/login`. The first person creates their
+| Kind | Name | Entra ID | Auth0 |
+| --- | --- | --- | --- |
+| Variable | `OIDC_ISSUER` | `https://login.microsoftonline.com/<directory (tenant) id>/v2.0` | `https://<tenant>.<region>.auth0.com/` |
+| Variable | `OIDC_CLIENT_ID` | Application (client) id | Client ID |
+| Secret | `OIDC_CLIENT_SECRET` | the client secret's *Value* | Client Secret |
+| Variable | `OIDC_PROVIDER_NAME` | `Microsoft` | `Auth0` |
+| Variable | `OIDC_TRUST_EMAIL` | `true` (work accounts have no `email_verified` claim) | leave unset |
+| Variable | `PUBLIC_URL` | only with a custom domain | only with a custom domain |
+
+For a `terraform apply` from your machine, the same values go in `dev.tfvars`
+(see `dev.tfvars.example`).
+
+Deploy, then open `/review/login`. The first person creates their
 organization, adds a project and verifies its domain. They invite the team
 from *Settings → Members*. Invitations are accepted at sign-in, only for an
 address the provider has verified.

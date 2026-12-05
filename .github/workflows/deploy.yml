@@ -24,6 +24,14 @@ env:
   ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   TF_VAR_key_vault_admin_object_ids: ${{ vars.KEY_VAULT_ADMIN_OBJECT_IDS || '[]' }}
+  # Sign-in with an OpenID Connect provider (docs/azure.md, "Sign-in"). Unset
+  # variables leave it off; the client secret goes to Key Vault, never to the app's config.
+  TF_VAR_oidc_issuer: ${{ vars.OIDC_ISSUER }}
+  TF_VAR_oidc_client_id: ${{ vars.OIDC_CLIENT_ID }}
+  TF_VAR_oidc_client_secret: ${{ secrets.OIDC_CLIENT_SECRET }}
+  TF_VAR_oidc_provider_name: ${{ vars.OIDC_PROVIDER_NAME }}
+  TF_VAR_oidc_trust_email: ${{ vars.OIDC_TRUST_EMAIL || 'false' }}
+  TF_VAR_public_url: ${{ vars.PUBLIC_URL }}
   REGISTRY: ${{ vars.ACR_NAME }}
   TF_DIR: infra/terraform/envs/dev
 
