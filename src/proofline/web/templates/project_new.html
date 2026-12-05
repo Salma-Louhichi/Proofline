@@ -1,0 +1,46 @@
+{% extends "_app.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}New project · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block crumbs %}<span class="sep" aria-hidden="true">/</span><a href="/settings/projects">Projects</a><span class="sep" aria-hidden="true">/</span><span class="here">New</span>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    {% if welcome %}<p class="step">Step 2 of 3</p>{% endif %}
+    <h1>Add an application to test</h1>
+    <p class="sub">Proofline plans tests from your user stories, writes them against your OpenAPI contract and runs them against the base URL. Next you prove the domain is yours.</p>
+  </div>
+</div>
+{% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+<form class="form-grid" method="post" action="/settings/projects/new" enctype="multipart/form-data">
+  <div class="row">
+    <div class="field">
+      <label for="p-name">Name</label>
+      <input class="input" id="p-name" name="name" type="text" required maxlength="80" value="{{ value.name or '' }}" placeholder="Checkout service" autofocus>
+    </div>
+    <div class="field">
+      <label for="p-url">Base URL</label>
+      <input class="input mono" id="p-url" name="base_url" type="url" required maxlength="300" value="{{ value.base_url or '' }}" placeholder="https://staging.example.com">
+    </div>
+  </div>
+  <label class="check">
+    <input type="checkbox" name="test_env" value="true"{% if value.test_env %} checked{% endif %}>
+    <span><strong>This is a disposable test environment.</strong> Tests may create, change and delete data. Leave it off for anything with real data: the sandbox then refuses every request except GET, HEAD and OPTIONS.</span>
+  </label>
+  <div class="field">
+    <label for="p-stories">User stories (YAML)</label>
+    <input class="file-input" id="p-stories-file" name="stories_file" type="file" accept=".yaml,.yml,text/yaml" aria-label="Upload user stories">
+    <textarea class="input" id="p-stories" name="stories_text" spellcheck="false" placeholder="app: Checkout&#10;stories:&#10;  - id: US-01&#10;    title: Pay for a cart&#10;    story: As a shopper ...&#10;    acceptance_criteria:&#10;      - id: AC-01.1&#10;        text: ...">{{ value.stories_text or '' }}</textarea>
+    <span class="hint">Upload a file or paste it. Each story has an id like US-01 and criteria like AC-01.1.</span>
+  </div>
+  <div class="field">
+    <label for="p-openapi">OpenAPI document (JSON)</label>
+    <input class="file-input" id="p-openapi-file" name="openapi_file" type="file" accept=".json,application/json" aria-label="Upload OpenAPI document">
+    <textarea class="input" id="p-openapi" name="openapi_text" spellcheck="false" placeholder='{"openapi": "3.1.0", "paths": { ... }}'>{{ value.openapi_text or '' }}</textarea>
+    <span class="hint">FastAPI serves it at /openapi.json. Up to 1 MB.</span>
+  </div>
+  <div class="actions">
+    <button class="btn lg" type="submit"><span>Create project</span>{{ icon("arrow-right") }}</button>
+    <a class="btn ghost lg" href="/settings/projects">Cancel</a>
+  </div>
+</form>
+{% endblock %}

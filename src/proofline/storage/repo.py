@@ -181,10 +181,12 @@ class Repository:
             raise RunNotFoundError(run_id)
         return run
 
-    async def list_runs(self, limit: int = 50) -> list[Run]:
+    async def list_runs(self, limit: int = 50, *, project_id: str | None = None) -> list[Run]:
+        query = select(Run).order_by(Run.created_at.desc()).limit(limit)
+        if project_id is not None:
+            query = query.where(Run.project_id == project_id)
         async with self.session() as s:
-            rows = await s.scalars(select(Run).order_by(Run.created_at.desc()).limit(limit))
-            return list(rows)
+            return list(await s.scalars(query))
 
     async def waiting_runs(self) -> list[Run]:
         """Runs parked for a human decision, oldest first, however many runs came after."""

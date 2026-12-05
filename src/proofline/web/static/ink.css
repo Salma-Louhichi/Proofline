@@ -452,3 +452,4 @@ tr.lead td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
   body { background: #fff; color: #000; }
   .card, .table-wrap { box-shadow: none; }
 }
+.push { margin-left: auto; }

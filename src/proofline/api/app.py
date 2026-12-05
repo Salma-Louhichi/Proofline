@@ -15,14 +15,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from proofline import __version__, review, tenancy
+from proofline import __version__, projects, review, tenancy
 from proofline.api import sandbox as sandbox_routes
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
@@ -58,7 +58,25 @@ class VerdictIn(BaseModel):
 
 
 class RunCreate(RunOptions):
-    target: str = Field(min_length=1, max_length=64, examples=["shoplite"])
+    project: str | None = Field(
+        default=None,
+        max_length=63,
+        examples=["checkout"],
+        description="Slug of one of your organization's projects (its domain must be verified).",
+    )
+    target: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        examples=["shoplite"],
+        description="A target registered in targets.yaml (the default organization only).",
+    )
+
+    @model_validator(mode="after")
+    def _one_of(self) -> Self:
+        if (self.project is None) == (self.target is None):
+            raise ValueError("give exactly one of 'project' or 'target'")
+        return self
 
 
 class RunSummaryOut(BaseModel):
@@ -177,10 +195,24 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    @api.post("/api/runs", status_code=status.HTTP_201_CREATED, dependencies=[Auth], tags=["runs"])
-    async def create_run(body: RunCreate, app: AppDep) -> RunSummaryOut:
-        """Queue a run. A worker picks it up; poll GET /api/runs/{id} for progress."""
+    @api.post("/api/runs", status_code=status.HTTP_201_CREATED, tags=["runs"])
+    async def create_run(body: RunCreate, app: AppDep, caller: CallerDep) -> RunSummaryOut:
+        """Queue a run of a project (or a registered target). A worker picks it up;
+        poll GET /api/runs/{id} for progress."""
         try:
+            if body.project is not None:
+                project = await app.accounts.get_project(caller.org_id, body.project)
+                org = await app.accounts.get_org(caller.org_id)
+                if project is None or org is None:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
+                run = await projects.start_run(app.repo, app.settings, project, org, body)
+                return RunSummaryOut.of(run)
+            assert body.target is not None
+            if caller.org_id != tenancy.DEFAULT_ORG:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND, "registered targets belong to the default "
+                    "organization; start runs of your projects with 'project'"
+                )  # fmt: skip
             target = app.registry.get(body.target)
             config = build_run_config(target, app.settings, body)
         except (PolicyViolation, UnknownModelPriceError) as exc:
@@ -199,7 +231,7 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         summary = (run.execution or {}).get("summary") if run.execution else None
         return RunOut(
             **RunSummaryOut.of(run).model_dump(),
-            config=run.config,
+            config={k: v for k, v in run.config.items() if k != "inputs"},
             started_at=run.started_at,
             cost_by_agent={k: round(v, 6) for k, v in (run.cost_by_agent or {}).items()},
             llm_calls=run.llm_calls,

@@ -37,12 +37,21 @@ class RunOptions(BaseModel):
     )
 
 
-def build_run_config(target: Target, settings: Settings, options: RunOptions) -> dict[str, Any]:
-    if target.stories is None or target.openapi is None:
+def build_run_config(
+    target: Target,
+    settings: Settings,
+    options: RunOptions,
+    *,
+    inputs: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """`inputs` (stories YAML and OpenAPI JSON text) is for a project's run: the
+    target and its inputs are frozen into the run, so later edits to the project
+    do not change a run already queued. Registered targets point at files instead."""
+    if inputs is None and (target.stories is None or target.openapi is None):
         raise PolicyViolation(f"target '{target.name}' has no stories or openapi file registered")
     model = options.model or settings.llm_model
     PriceTable.load().price(model)  # unpriced models are refused up front
-    return {
+    config: dict[str, Any] = {
         "model": model,
         "max_usd": options.max_usd or settings.max_usd_per_run,
         "max_minutes": settings.max_minutes_per_run,
@@ -54,6 +63,15 @@ def build_run_config(target: Target, settings: Settings, options: RunOptions) ->
         "max_repairs": options.max_repairs,
         "spec_context": options.spec_context,
         "explore": options.explore,
+    }
+    if inputs is not None:
+        return config | {
+            "target": target.model_dump(mode="json"),
+            "inputs": {"stories": inputs["stories"], "openapi": inputs["openapi"]},
+        }
+    assert target.stories is not None
+    assert target.openapi is not None
+    return config | {
         "stories": str(Path(target.stories).resolve()),
         "openapi": str(Path(target.openapi).resolve()),
     }

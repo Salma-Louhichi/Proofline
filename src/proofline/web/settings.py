@@ -1,13 +1,20 @@
-"""Organization settings: members and invitations, API keys (owners and admins)."""
+"""Organization settings: projects (and their domain verification), members and
+invitations, API keys."""
 
 from __future__ import annotations
 
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from proofline.storage.accounts import ROLES, AccountError, Role
+from proofline import domains, projects
+from proofline.guardrails import PolicyViolation
+from proofline.llm.pricing import UnknownModelPriceError
+from proofline.orchestrator.runconfig import RunOptions
+from proofline.storage.accounts import ROLES, AccountError, Role, slugify
+from proofline.storage.models import Project, utcnow
 from proofline.web.auth import Viewer, app_of, require
 
 router = APIRouter(prefix="/settings", include_in_schema=False)
@@ -158,3 +165,216 @@ async def revoke_key(request: Request, key_id: str) -> Response:
     assert person.org is not None
     await app_of(request).accounts.revoke_api_key(person.org.id, key_id)
     return await _keys_page(request, person, message="Key revoked. Requests with it now fail.")
+
+
+# -- projects ----------------------------------------------------------------------
+
+
+def _verification(project: Project) -> dict[str, str]:
+    host = domains.host_of(project.base_url)
+    parts = urlsplit(project.base_url)
+    return {
+        "host": host,
+        "txt_name": f"{domains.TXT_LABEL}.{host}",
+        "value": domains.expected_value(project.verification_token),
+        "file_url": f"{parts.scheme}://{parts.netloc}{domains.WELL_KNOWN}",
+    }
+
+
+async def _project_or_404(request: Request, person: Viewer, slug: str) -> Project:
+    assert person.org is not None
+    project = await app_of(request).accounts.get_project(person.org.id, slug)
+    if project is None:
+        raise HTTPException(404, "no such project")
+    return project
+
+
+async def _project_page(
+    request: Request, person: Viewer, project: Project, status_code: int = 200, **extra: Any
+) -> Response:
+    runs = await app_of(request).repo.list_runs(20, project_id=project.id)
+    return render(
+        request,
+        "project.html",
+        person,
+        status_code=status_code,
+        section="projects",
+        project=project,
+        verified=projects.is_verified(project),
+        check=_verification(project),
+        runs=runs,
+        **extra,
+    )
+
+
+async def _text_of(upload: UploadFile | None, pasted: str | None) -> str:
+    """A file the user picked wins over text pasted into the box."""
+    if upload is not None and upload.filename:
+        data = await upload.read(projects.MAX_INPUT_BYTES + 1)
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise projects.ProjectError(f"{upload.filename} is not UTF-8 text.") from exc
+    return (pasted or "").strip()
+
+
+@router.get("/projects", response_class=HTMLResponse)
+async def project_list(request: Request) -> Response:
+    person = await require(request)
+    assert person.org is not None
+    items = await app_of(request).accounts.projects(person.org.id)
+    return render(
+        request,
+        "settings_projects.html",
+        person,
+        section="projects",
+        tab="projects",
+        projects=[(p, projects.is_verified(p)) for p in items],
+    )
+
+
+def _new_form(request: Request, person: Viewer, status_code: int = 200, **extra: Any) -> Response:
+    return render(
+        request,
+        "project_new.html",
+        person,
+        status_code=status_code,
+        section="projects",
+        welcome=request.query_params.get("welcome") == "1",
+        **extra,
+    )
+
+
+@router.get("/projects/new", response_class=HTMLResponse)
+async def new_project(request: Request) -> Response:
+    return _new_form(request, await require(request, "manage"), value={"test_env": False})
+
+
+@router.post("/projects/new", response_class=HTMLResponse)
+async def create_project(
+    request: Request,
+    name: Annotated[str, Form(max_length=80)],
+    base_url: Annotated[str, Form(max_length=300)],
+    test_env: Annotated[bool, Form()] = False,
+    stories_text: Annotated[str | None, Form(max_length=projects.MAX_INPUT_BYTES)] = None,
+    openapi_text: Annotated[str | None, Form(max_length=projects.MAX_INPUT_BYTES)] = None,
+    stories_file: UploadFile | None = None,
+    openapi_file: UploadFile | None = None,
+) -> Response:
+    person = await require(request, "manage", post=True)
+    assert person.org is not None
+    value = {"name": name, "base_url": base_url, "test_env": test_env,
+             "stories_text": stories_text or "", "openapi_text": openapi_text or ""}  # fmt: skip
+    try:
+        if not name.strip():
+            raise projects.ProjectError("Give the project a name.")
+        url = projects.check_base_url(base_url)
+        stories = await _text_of(stories_file, stories_text)
+        openapi = await _text_of(openapi_file, openapi_text)
+        projects.check_stories(stories)
+        projects.check_openapi(openapi)
+        project = await app_of(request).accounts.create_project(
+            person.org.id,
+            person.user.id,
+            slug=slugify(name, max_length=63),
+            name=name.strip(),
+            base_url=url,
+            test_env=test_env,
+            stories=stories,
+            openapi=openapi,
+        )
+    except (projects.ProjectError, AccountError) as exc:
+        return _new_form(request, person, 400, error=str(exc), value=value)
+    return RedirectResponse(f"/settings/projects/{project.slug}?created=1", status_code=303)
+
+
+@router.get("/projects/{slug}", response_class=HTMLResponse)
+async def project_detail(request: Request, slug: str, created: bool = False) -> Response:
+    person = await require(request)
+    project = await _project_or_404(request, person, slug)
+    message: str | None = "Project created. Prove you control its domain, then start a run."
+    if not created:
+        message = None
+    return await _project_page(request, person, project, message=message)
+
+
+@router.post("/projects/{slug}/verify", response_class=HTMLResponse)
+async def verify_project(request: Request, slug: str) -> Response:
+    person = await require(request, "manage", post=True)
+    project = await _project_or_404(request, person, slug)
+    app = app_of(request)
+    try:
+        found = await app.verifier.verify(project.base_url, project.verification_token)
+    except domains.VerificationError as exc:
+        return await _project_page(request, person, project, 400,
+                                   error=f"Not verified yet: {exc}.")  # fmt: skip
+    await app.accounts.update_project(
+        project.org_id,
+        project.id,
+        verified_at=utcnow(),
+        verified_host=found.host,
+        verified_by=found.method,
+    )
+    project = await _project_or_404(request, person, slug)
+    how = "DNS record" if found.method == "dns" else "file on the site"
+    return await _project_page(
+        request, person, project, message=f"{found.host} is verified (through the {how})."
+    )
+
+
+@router.post("/projects/{slug}/edit", response_class=HTMLResponse)
+async def edit_project(
+    request: Request,
+    slug: str,
+    name: Annotated[str, Form(max_length=80)],
+    base_url: Annotated[str, Form(max_length=300)],
+    test_env: Annotated[bool, Form()] = False,
+    stories_file: UploadFile | None = None,
+    openapi_file: UploadFile | None = None,
+) -> Response:
+    """Change the details; new files replace the old ones. A new host must be verified again."""
+    person = await require(request, "manage", post=True)
+    project = await _project_or_404(request, person, slug)
+    fields: dict[str, object] = {"name": name.strip() or project.name, "test_env": test_env}
+    try:
+        fields["base_url"] = projects.check_base_url(base_url)
+        if stories_file is not None and stories_file.filename:
+            fields["stories"] = await _text_of(stories_file, None)
+            projects.check_stories(str(fields["stories"]))
+        if openapi_file is not None and openapi_file.filename:
+            fields["openapi"] = await _text_of(openapi_file, None)
+            projects.check_openapi(str(fields["openapi"]))
+    except projects.ProjectError as exc:
+        return await _project_page(request, person, project, 400, error=str(exc))
+    if domains.host_of(str(fields["base_url"])) != project.verified_host:
+        fields |= {"verified_at": None, "verified_host": None, "verified_by": None}
+    await app_of(request).accounts.update_project(project.org_id, project.id, **fields)
+    project = await _project_or_404(request, person, slug)
+    return await _project_page(request, person, project, message="Project saved.")
+
+
+@router.post("/projects/{slug}/delete")
+async def delete_project(request: Request, slug: str) -> Response:
+    person = await require(request, "manage", post=True)
+    project = await _project_or_404(request, person, slug)
+    await app_of(request).accounts.delete_project(project.org_id, project.id)
+    return RedirectResponse("/settings/projects", status_code=303)
+
+
+@router.post("/projects/{slug}/runs")
+async def start_project_run(
+    request: Request,
+    slug: str,
+    plan_review: Annotated[bool, Form()] = False,
+) -> Response:
+    person = await require(request, "review", post=True)
+    assert person.org is not None
+    project = await _project_or_404(request, person, slug)
+    app = app_of(request)
+    try:
+        run = await projects.start_run(
+            app.repo, app.settings, project, person.org, RunOptions(plan_review=plan_review)
+        )
+    except (PolicyViolation, UnknownModelPriceError) as exc:
+        return await _project_page(request, person, project, 409, error=str(exc))
+    return RedirectResponse(f"/review/{run.id}", status_code=303)

@@ -1,0 +1,32 @@
+{% extends "_settings.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Projects · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block heading %}Projects{% endblock %}
+{% block sub %}The applications {{ viewer.org.name }} tests. A project runs only after you prove you control its domain.{% endblock %}
+{% block panel %}
+<section class="block" aria-labelledby="projects">
+  <div class="block-head">
+    <h2 id="projects">Applications</h2><span class="count">{{ projects|length }}</span>
+    {% if viewer.can_manage %}<a class="btn sm push" href="/settings/projects/new">{{ icon("box") }}<span>New project</span></a>{% endif %}
+  </div>
+  {% if projects %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Project</th><th scope="col">Base URL</th><th scope="col">Writes</th><th scope="col">Domain</th></tr></thead>
+      <tbody>
+      {% for project, verified in projects %}
+        <tr>
+          <td><a href="/settings/projects/{{ project.slug }}">{{ project.name }}</a></td>
+          <td class="mono">{{ project.base_url }}</td>
+          <td>{{ "allowed" if project.test_env else "read-only" }}</td>
+          <td>{% if verified %}<span class="status pass">verified</span>{% else %}<span class="status wait">not verified</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>No projects yet</strong>{% if viewer.can_manage %}Add the application you want to test: its address, user stories and OpenAPI document.{% else %}An owner or admin adds the applications to test.{% endif %}</div>
+  {% endif %}
+</section>
+{% endblock %}

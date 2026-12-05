@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from proofline.config import Settings
+from proofline.domains import DomainVerifier
 from proofline.guardrails.targets import TargetRegistry
 from proofline.llm.client import LLMClient, OpenAICompatibleClient
 from proofline.orchestrator.engine import Engine, StdioToolServers
@@ -64,6 +65,16 @@ class App:
     registry: TargetRegistry
     engine: Engine
     oidc: OIDCClient | None = None
+    domains: DomainVerifier | None = field(default=None)
+
+    def __post_init__(self) -> None:
+        if self.domains is None:
+            self.domains = DomainVerifier(allow_private=self.settings.allow_private_targets)
+
+    @property
+    def verifier(self) -> DomainVerifier:
+        assert self.domains is not None  # set in __post_init__
+        return self.domains
 
     @property
     def accounts(self) -> Accounts:
