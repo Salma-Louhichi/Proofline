@@ -1,0 +1,115 @@
+"""Projects: an organization's applications, and the runs started against them.
+
+A project holds what a registered target holds in ``targets.yaml`` (base URL,
+whether writes are allowed, user stories, OpenAPI document), but it is created
+in the app by the organization. Its domain must be verified (domains.py)
+before any run starts, and a run freezes the project as it was at that moment.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+
+import yaml
+from pydantic import ValidationError
+
+from proofline.domains import host_of
+from proofline.guardrails import PolicyViolation
+from proofline.guardrails.targets import Target, TrackerConfig
+from proofline.orchestrator.runconfig import RunOptions, build_run_config
+from proofline.specs import StorySet, openapi_operations
+
+if TYPE_CHECKING:
+    from proofline.config import Settings
+    from proofline.storage.models import Organization, Project, Run
+    from proofline.storage.repo import Repository
+
+MAX_INPUT_BYTES = 1_000_000
+
+
+class ProjectError(ValueError):
+    """The project's details or files are not usable (the message says why)."""
+
+
+def check_base_url(value: str) -> str:
+    url = value.strip().rstrip("/")
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ProjectError("The base URL must start with https:// (or http://) and name a host.")
+    if parts.username or parts.password:
+        raise ProjectError("The base URL must not contain a user name or password.")
+    if parts.query or parts.fragment:
+        raise ProjectError("The base URL must not have a query string or fragment.")
+    return url
+
+
+def check_stories(text: str) -> StorySet:
+    if len(text.encode()) > MAX_INPUT_BYTES:
+        raise ProjectError("The user stories file is larger than 1 MB.")
+    try:
+        stories = StorySet.model_validate(yaml.safe_load(text))
+    except yaml.YAMLError as exc:
+        raise ProjectError(f"The user stories are not valid YAML: {exc}") from exc
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(p) for p in first["loc"]) or "the file"
+        raise ProjectError(f"The user stories do not match the format ({where}: "
+                           f"{first['msg']}).") from exc  # fmt: skip
+    if not stories.stories:
+        raise ProjectError("The user stories file has no stories.")
+    return stories
+
+
+def check_openapi(text: str) -> dict[str, Any]:
+    if len(text.encode()) > MAX_INPUT_BYTES:
+        raise ProjectError("The OpenAPI document is larger than 1 MB.")
+    try:
+        spec = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ProjectError(f"The OpenAPI document is not valid JSON: {exc.msg}.") from exc
+    if not isinstance(spec, dict) or not isinstance(spec.get("paths"), dict):
+        raise ProjectError("The OpenAPI document has no 'paths' object.")
+    try:
+        operations = openapi_operations(spec)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ProjectError(f"The OpenAPI document could not be read ({exc}).") from exc
+    if not operations:
+        raise ProjectError("The OpenAPI document describes no operations.")
+    return spec
+
+
+def target_of(project: Project, org: Organization) -> Target:
+    return Target(
+        name=project.slug,
+        owner=org.name,
+        base_url=project.base_url,
+        test_env=project.test_env,
+        description=project.name,
+        tracker=TrackerConfig(kind="local"),
+    )
+
+
+def is_verified(project: Project) -> bool:
+    return project.verified_at is not None and project.verified_host == host_of(project.base_url)
+
+
+async def start_run(
+    repo: Repository,
+    settings: Settings,
+    project: Project,
+    org: Organization,
+    options: RunOptions,
+) -> Run:
+    """Queue a run of a verified project, with the project frozen into it."""
+    if not is_verified(project):
+        raise PolicyViolation(
+            f"the domain of project '{project.slug}' is not verified; "
+            "verify it in Settings → Projects first"
+        )
+    target = target_of(project, org)
+    config = build_run_config(
+        target, settings, options, inputs={"stories": project.stories, "openapi": project.openapi}
+    )
+    return await repo.create_run(target.name, config, org_id=org.id, project_id=project.id)

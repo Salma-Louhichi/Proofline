@@ -1,0 +1,21 @@
+{% extends "_app.html" %}
+{% from "_icons.html" import icon %}
+{% block crumbs %}<span class="sep" aria-hidden="true">/</span><span class="here">Settings</span>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{% block heading %}{% endblock %}</h1>
+    <p class="sub">{% block sub %}{% endblock %}</p>
+  </div>
+</div>
+<nav class="tabs" aria-label="Settings">
+  <a href="/settings/projects"{% if tab == "projects" %} aria-current="page"{% endif %}>Projects</a>
+  {% if viewer.can_manage %}
+  <a href="/settings/members"{% if tab == "members" %} aria-current="page"{% endif %}>Members</a>
+  <a href="/settings/api-keys"{% if tab == "keys" %} aria-current="page"{% endif %}>API keys</a>
+  {% endif %}
+</nav>
+{% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
+{% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+{% block panel %}{% endblock %}
+{% endblock %}

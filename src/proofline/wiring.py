@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from proofline.config import Settings
+from proofline.domains import DomainVerifier
 from proofline.guardrails.targets import TargetRegistry
 from proofline.llm.client import LLMClient, OpenAICompatibleClient
 from proofline.orchestrator.engine import Engine, StdioToolServers
@@ -15,10 +16,13 @@ from proofline.orchestrator.worker import Worker
 from proofline.rag.azure_search import AzureSearchStore
 from proofline.rag.embeddings import OpenAIEmbedder
 from proofline.rag.store import JsonFileStore, PgVectorStore, VectorStore
+from proofline.runner.network import RunNetworks, docker_cli
 from proofline.runner.sandbox import reap_containers
+from proofline.storage.accounts import Accounts
 from proofline.storage.migrate import upgrade_async
 from proofline.storage.repo import Repository, make_engine
 from proofline.telemetry import setup as setup_tracing
+from proofline.web.oidc import OIDCClient
 
 if TYPE_CHECKING:
     from proofline.llm.budget import Budget
@@ -61,10 +65,28 @@ class App:
     repo: Repository
     registry: TargetRegistry
     engine: Engine
+    oidc: OIDCClient | None = None
+    domains: DomainVerifier | None = field(default=None)
+
+    def __post_init__(self) -> None:
+        if self.domains is None:
+            self.domains = DomainVerifier(allow_private=self.settings.allow_private_targets)
+
+    @property
+    def verifier(self) -> DomainVerifier:
+        assert self.domains is not None  # set in __post_init__
+        return self.domains
+
+    @property
+    def accounts(self) -> Accounts:
+        return Accounts(self.repo)
 
     def worker(self, **kwargs: Any) -> Worker:
         async def reap(run_id: str) -> int:
-            return await reap_containers(run_id, docker=self.settings.docker_binary)
+            removed = await reap_containers(run_id, docker=self.settings.docker_binary)
+            if self.engine.networks is not None:
+                await self.engine.networks.remove(run_id)
+            return removed
 
         return Worker(
             self.repo, self.engine, reaper=reap, lease_s=self.settings.worker_lease_s, **kwargs
@@ -114,6 +136,8 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
             "PROOFLINE_EMBEDDING_API_KEY": settings.llm_api_key.get_secret_value(),
             "PROOFLINE_EMBEDDING_MODEL": settings.embedding_model,
         }
+    # Remote sandboxes (Azure Container Apps jobs) are isolated per job instead.
+    per_run = settings.sandbox_per_run_network and settings.sandbox_backend == "docker"
     engine = Engine(
         repo=repo,
         registry=registry,
@@ -126,8 +150,25 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
             docker_binary=settings.docker_binary,
             approval_public_key=settings.approval_public_key,
             embedding=embedding_env,
+            per_run_network=per_run,
         ),
         embedder=embedder,
         vector_store=store,
+        networks=RunNetworks(
+            shared_network=settings.sandbox_network,
+            gateway_image=settings.gateway_image,
+            allow_private=settings.allow_private_targets,
+            docker=docker_cli(settings.docker_binary),
+        )
+        if per_run
+        else None,
     )
-    return App(settings, repo, registry, engine)
+    oidc = None
+    if settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret:
+        oidc = OIDCClient(
+            issuer=settings.oidc_issuer,
+            client_id=settings.oidc_client_id,
+            client_secret=settings.oidc_client_secret.get_secret_value(),
+            trust_email=settings.oidc_trust_email,
+        )
+    return App(settings, repo, registry, engine, oidc)

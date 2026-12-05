@@ -1,4 +1,8 @@
-"""REST API. Every route except /api/health needs ``Authorization: Bearer <token>``.
+"""REST API. Every route except /api/health needs ``Authorization: Bearer <key>``.
+
+The key is an organization's API key (``pl_...``, created in Settings → API keys),
+and every route then acts for that organization only. ``PROOFLINE_API_TOKEN`` still
+works and acts for the default organization (local use, the benchmark).
 
 Run with ``proofline api`` (uvicorn). The API only writes to the database; a
 separate worker process picks up queued runs.
@@ -9,20 +13,22 @@ from __future__ import annotations
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from proofline import __version__, review
+from proofline import __version__, projects, review, tenancy
 from proofline.api import sandbox as sandbox_routes
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions, build_run_config
+from proofline.storage.accounts import API_KEY_PREFIX
 from proofline.storage.models import Run
 from proofline.storage.repo import RunNotFoundError
 from proofline.web import routes as web_routes
@@ -52,7 +58,25 @@ class VerdictIn(BaseModel):
 
 
 class RunCreate(RunOptions):
-    target: str = Field(min_length=1, max_length=64, examples=["shoplite"])
+    project: str | None = Field(
+        default=None,
+        max_length=63,
+        examples=["checkout"],
+        description="Slug of one of your organization's projects (its domain must be verified).",
+    )
+    target: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        examples=["shoplite"],
+        description="A target registered in targets.yaml (the default organization only).",
+    )
+
+    @model_validator(mode="after")
+    def _one_of(self) -> Self:
+        if (self.project is None) == (self.target is None):
+            raise ValueError("give exactly one of 'project' or 'target'")
+        return self
 
 
 class RunSummaryOut(BaseModel):
@@ -107,23 +131,42 @@ def get_app(request: Request) -> App:
 AppDep = Annotated[App, Depends(get_app)]
 
 
-def require_token(
+@dataclass(frozen=True)
+class Caller:
+    """Who called the API: an organization, through one of its keys (or the API token)."""
+
+    org_id: str
+    label: str
+    key_id: str | None = None
+
+
+async def require_caller(
     app: AppDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> None:
-    expected = app.settings.api_token
-    if expected is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "API token not configured")
+) -> Caller:
+    """Authenticate, then scope the rest of the request to the caller's organization."""
     given = credentials.credentials if credentials else ""
-    if not secrets.compare_digest(given.encode(), expected.get_secret_value().encode()):
+    caller: Caller | None = None
+    if given.startswith(API_KEY_PREFIX):
+        key = await app.accounts.resolve_api_key(given)
+        if key is not None:
+            caller = Caller(org_id=key.org_id, label=f"api key {key.name}", key_id=key.id)
+    elif app.settings.api_token is not None and secrets.compare_digest(
+        given.encode(), app.settings.api_token.get_secret_value().encode()
+    ):
+        caller = Caller(org_id=tenancy.DEFAULT_ORG, label="api token")
+    if caller is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
-            "invalid or missing token",
+            "invalid or missing API key",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    tenancy.enter(caller.org_id)
+    return caller
 
 
-Auth = Depends(require_token)
+CallerDep = Annotated[Caller, Depends(require_caller)]
+Auth = Depends(require_caller)
 
 
 def create_app(app_state: App | None = None, settings: Settings | None = None) -> FastAPI:
@@ -152,10 +195,24 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    @api.post("/api/runs", status_code=status.HTTP_201_CREATED, dependencies=[Auth], tags=["runs"])
-    async def create_run(body: RunCreate, app: AppDep) -> RunSummaryOut:
-        """Queue a run. A worker picks it up; poll GET /api/runs/{id} for progress."""
+    @api.post("/api/runs", status_code=status.HTTP_201_CREATED, tags=["runs"])
+    async def create_run(body: RunCreate, app: AppDep, caller: CallerDep) -> RunSummaryOut:
+        """Queue a run of a project (or a registered target). A worker picks it up;
+        poll GET /api/runs/{id} for progress."""
         try:
+            if body.project is not None:
+                project = await app.accounts.get_project(caller.org_id, body.project)
+                org = await app.accounts.get_org(caller.org_id)
+                if project is None or org is None:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
+                run = await projects.start_run(app.repo, app.settings, project, org, body)
+                return RunSummaryOut.of(run)
+            assert body.target is not None
+            if caller.org_id != tenancy.DEFAULT_ORG:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND, "registered targets belong to the default "
+                    "organization; start runs of your projects with 'project'"
+                )  # fmt: skip
             target = app.registry.get(body.target)
             config = build_run_config(target, app.settings, body)
         except (PolicyViolation, UnknownModelPriceError) as exc:
@@ -174,7 +231,7 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         summary = (run.execution or {}).get("summary") if run.execution else None
         return RunOut(
             **RunSummaryOut.of(run).model_dump(),
-            config=run.config,
+            config={k: v for k, v in run.config.items() if k != "inputs"},
             started_at=run.started_at,
             cost_by_agent={k: round(v, 6) for k, v in (run.cost_by_agent or {}).items()},
             llm_calls=run.llm_calls,
@@ -243,7 +300,9 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         return state
 
     @api.post("/api/runs/{run_id}/plan/decision", dependencies=[Auth], tags=["review"])
-    async def plan_decision(run_id: str, body: PlanDecision, app: AppDep) -> RunSummaryOut:
+    async def plan_decision(
+        run_id: str, body: PlanDecision, app: AppDep, caller: CallerDep
+    ) -> RunSummaryOut:
         await guarded(
             review.decide_plan(
                 app.repo,
@@ -253,13 +312,14 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
                 body.approver,
                 plan=body.plan,
                 reason=body.reason,
+                approver_id=caller.key_id,
             )
         )
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
     @api.post("/api/runs/{run_id}/bugs/{bug_id}/decision", dependencies=[Auth], tags=["review"])
     async def bug_decision(
-        run_id: str, bug_id: int, body: BugDecision, app: AppDep
+        run_id: str, bug_id: int, body: BugDecision, app: AppDep, caller: CallerDep
     ) -> RunSummaryOut:
         """Approve (optionally with an edited title/body) or reject a drafted bug report."""
         await guarded(
@@ -273,15 +333,24 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
                 title=body.title,
                 body=body.body,
                 reason=body.reason,
+                approver_id=caller.key_id,
             )
         )
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
     @api.post("/api/runs/{run_id}/test-pr/decision", dependencies=[Auth], tags=["review"])
-    async def pr_decision(run_id: str, body: Decided, app: AppDep) -> RunSummaryOut:
+    async def pr_decision(
+        run_id: str, body: Decided, app: AppDep, caller: CallerDep
+    ) -> RunSummaryOut:
         await guarded(
             review.decide_test_pr(
-                app.repo, app.settings, run_id, body.decision, body.approver, body.reason
+                app.repo,
+                app.settings,
+                run_id,
+                body.decision,
+                body.approver,
+                body.reason,
+                approver_id=caller.key_id,
             )
         )
         return RunSummaryOut.of(await app.repo.get_run(run_id))

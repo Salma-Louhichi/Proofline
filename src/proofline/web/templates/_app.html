@@ -5,16 +5,33 @@
 {% block header %}
       <nav class="crumbs" aria-label="Breadcrumb">
         <span class="sep" aria-hidden="true">/</span>
+        {% if viewer and viewer.org %}<span class="org-name">{{ viewer.org.name }}</span><span class="sep" aria-hidden="true">/</span>{% endif %}
         <a href="/review">Reviews</a>
         {% block crumbs %}{% endblock %}
       </nav>
-      {% if reviewer %}
+      {% if viewer %}
+      <nav class="nav app-nav" aria-label="Main">
+        <a href="/review"{% if section == "reviews" %} aria-current="page"{% endif %}>Reviews</a>
+        <a href="/settings/projects"{% if section == "projects" %} aria-current="page"{% endif %}>Projects</a>
+        {% if viewer.can_manage %}<a class="hide-sm" href="/settings/members"{% if section == "settings" %} aria-current="page"{% endif %}>Settings</a>{% endif %}
+      </nav>
       <div class="who">
-        <span class="hide-sm">Signed in as <span class="quiet">{{ reviewer }}</span></span>
+        {% if viewer.orgs|length > 1 %}
+        <form class="switch hide-sm" method="post" action="/orgs/switch">
+          <label class="visually-hidden" for="org-switch">Organization</label>
+          <select class="input" id="org-switch" name="org_id">
+            {% for org, role in viewer.orgs %}<option value="{{ org.id }}"{% if org.id == viewer.org.id %} selected{% endif %}>{{ org.name }}</option>{% endfor %}
+          </select>
+          <button class="btn ghost sm" type="submit">Switch</button>
+        </form>
+        {% endif %}
+        <span class="hide-sm" title="{{ viewer.user.email }}"><span class="quiet">{{ viewer.name }}</span> · <span class="muted">{{ viewer.role }}</span></span>
         <form method="post" action="/review/logout">
           <button class="btn ghost sm" type="submit">{{ icon("log-out") }}<span>Sign out</span></button>
         </form>
       </div>
+      {% elif reviewer %}
+      <div class="who"><span class="quiet">{{ reviewer }}</span></div>
       {% endif %}
 {% endblock %}
 {% block main %}<div class="wrap page">{% block content %}{% endblock %}</div>{% endblock %}

@@ -62,7 +62,9 @@ async def test_api_fails_closed_without_a_configured_token(state: App) -> None:
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://a") as c,
     ):
-        assert (await c.get("/api/runs", headers=AUTH)).status_code == 503
+        # Without the token, the old value is just a wrong key (organizations' keys
+        # still work; see test_tenancy_web.py).
+        assert (await c.get("/api/runs", headers=AUTH)).status_code == 401
 
 
 async def test_create_inspect_and_cancel_a_run(client: httpx.AsyncClient, state: App) -> None:

@@ -1,0 +1,87 @@
+{% extends "_app.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ project.name }} · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block crumbs %}<span class="sep" aria-hidden="true">/</span><a href="/settings/projects">Projects</a><span class="sep" aria-hidden="true">/</span><span class="here">{{ project.name }}</span>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ project.name }}</h1>
+    <p class="sub"><span class="mono">{{ project.base_url }}</span> · {{ "writes allowed (test environment)" if project.test_env else "read-only" }} ·
+      {% if verified %}<span class="status pass">verified by {{ project.verified_by }}</span>{% else %}<span class="status wait">domain not verified</span>{% endif %}</p>
+  </div>
+  {% if viewer.can_review and verified %}
+  <form class="actions" method="post" action="/settings/projects/{{ project.slug }}/runs">
+    <label class="check"><input type="checkbox" name="plan_review" value="true"><span>Review the plan first</span></label>
+    <button class="btn" type="submit">{{ icon("target") }}<span>Start a run</span></button>
+  </form>
+  {% endif %}
+</div>
+{% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
+{% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+
+{% if not verified %}
+<section class="block" aria-labelledby="verify">
+  <div class="block-head"><h2 id="verify">{% if viewer.can_manage %}Prove {{ check.host }} is yours{% else %}Waiting for domain verification{% endif %}</h2></div>
+  {% if viewer.can_manage %}
+  <div class="card verify">
+    <p>Publish this value in <strong>one</strong> of the two places below, then check. This stops anyone from pointing Proofline at an application they do not control.</p>
+    <dl>
+      <dt>DNS TXT record</dt><dd>{{ check.txt_name }}</dd>
+      <dt>or a file at</dt><dd>{{ check.file_url }}</dd>
+      <dt>Value</dt><dd><label class="visually-hidden" for="verify-value">Verification value</label><input class="input mono" id="verify-value" type="text" readonly value="{{ check.value }}"></dd>
+    </dl>
+    <form method="post" action="/settings/projects/{{ project.slug }}/verify">
+      <button class="btn" type="submit">{{ icon("check") }}<span>Check now</span></button>
+    </form>
+  </div>
+  {% else %}
+  <p class="quiet">An owner or admin of {{ viewer.org.name }} has to prove the domain is yours before runs can start.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="block" aria-labelledby="runs">
+  <div class="block-head"><h2 id="runs">Runs</h2><span class="count">{{ runs|length }}</span></div>
+  {% if runs %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Started</th><th scope="col" class="n">Cost</th></tr></thead>
+      <tbody>
+      {% for r in runs %}
+        <tr>
+          <td><a class="mono" href="/review/{{ r.id }}">{{ r.id }}</a></td>
+          <td><span class="status {{ r.state|tone }}">{{ r.state|label }}</span></td>
+          <td class="n">{{ r.created_at|when }}</td>
+          <td class="n">{{ r.cost_usd|usd }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>No runs yet</strong>{% if verified %}Start one above, or from CI with an API key: <code>POST /api/runs {"project": "{{ project.slug }}"}</code>.{% else %}Runs can start once the domain is verified.{% endif %}</div>
+  {% endif %}
+</section>
+
+{% if viewer.can_manage %}
+<section class="block" aria-labelledby="edit">
+  <div class="block-head"><h2 id="edit">Settings</h2></div>
+  <form class="form-grid card" method="post" action="/settings/projects/{{ project.slug }}/edit" enctype="multipart/form-data">
+    <div class="row">
+      <div class="field"><label for="e-name">Name</label><input class="input" id="e-name" name="name" type="text" required maxlength="80" value="{{ project.name }}"></div>
+      <div class="field"><label for="e-url">Base URL</label><input class="input mono" id="e-url" name="base_url" type="url" required maxlength="300" value="{{ project.base_url }}"><span class="hint">A new host has to be verified again.</span></div>
+    </div>
+    <label class="check"><input type="checkbox" name="test_env" value="true"{% if project.test_env %} checked{% endif %}><span>Disposable test environment: tests may write and delete data</span></label>
+    <div class="row">
+      <div class="field"><label for="e-stories">Replace the user stories (YAML)</label><input class="file-input" id="e-stories" name="stories_file" type="file" accept=".yaml,.yml,text/yaml"></div>
+      <div class="field"><label for="e-openapi">Replace the OpenAPI document (JSON)</label><input class="file-input" id="e-openapi" name="openapi_file" type="file" accept=".json,application/json"></div>
+    </div>
+    <div class="actions"><button class="btn" type="submit">Save</button></div>
+  </form>
+  <form class="actions spaced" method="post" action="/settings/projects/{{ project.slug }}/delete">
+    <button class="btn danger sm" type="submit">{{ icon("x") }}<span>Delete project</span></button>
+    <span class="caption">Past runs stay; new runs of this project become impossible.</span>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

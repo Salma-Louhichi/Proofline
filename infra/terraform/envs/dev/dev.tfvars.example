@@ -2,3 +2,12 @@
 subscription_id = "<subscription id>"
 # Optional: a fine-grained GitHub token for tracker-mcp (issues and test PRs).
 # tracker_github_token = "<token>"
+
+# Optional: sign-in with Entra ID (or Auth0, Okta). Redirect URI to register:
+# <public address>/auth/callback. See docs/azure.md, "Sign-in".
+# oidc_issuer        = "https://login.microsoftonline.com/<tenant id>/v2.0"
+# oidc_client_id     = "<application (client) id>"
+# oidc_client_secret = "<client secret>"
+# oidc_provider_name = "Microsoft"
+# oidc_trust_email   = true   # Entra ID work accounts have no email_verified claim
+# public_url         = "https://proofline.example.com"   # if you use a custom domain

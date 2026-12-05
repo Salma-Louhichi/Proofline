@@ -1,0 +1,30 @@
+{% extends "_layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Create your organization · Proofline{% endblock %}
+{% block body_class %}app auth-page{% endblock %}
+{% block header %}
+      <div class="who">
+        <span class="hide-sm">Signed in as <span class="quiet">{{ viewer.user.email }}</span></span>
+        <form method="post" action="/review/logout"><button class="btn ghost sm" type="submit">{{ icon("log-out") }}<span>Sign out</span></button></form>
+      </div>
+{% endblock %}
+{% block main %}
+<div class="auth">
+  <div class="auth-card">
+    <p class="step">Step 1 of 3</p>
+    <h1>Create your organization</h1>
+    <p class="lede">Projects, runs, API keys and members belong to an organization. Nobody outside it can see them: the database itself refuses.</p>
+    {% if viewer.orgs %}<output class="notice">{{ icon("check") }}<span>You already belong to {{ viewer.orgs|length }} organization{{ "s" if viewer.orgs|length > 1 }}. <a href="/review">Go to your reviews</a></span></output>{% endif %}
+    {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+    <form method="post" action="/onboarding">
+      <div class="field">
+        <label for="org-name">Organization name</label>
+        <input class="input" id="org-name" name="name" type="text" required minlength="2" maxlength="80" autocomplete="organization" value="{{ value or '' }}">
+        <span class="hint">Usually your company. You can invite your team next.</span>
+      </div>
+      <button class="btn lg" type="submit"><span>Create organization</span>{{ icon("arrow-right") }}</button>
+    </form>
+    <p class="help">Joining an existing team? Ask an admin to invite <strong>{{ viewer.user.email }}</strong>, then sign in again.</p>
+  </div>
+</div>
+{% endblock %}

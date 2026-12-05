@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import yaml
 from mcp import StdioServerParameters
 
+from proofline import tenancy
 from proofline.agents.author import AuthoredTests, author_tests, repair_test
 from proofline.agents.base import AgentError
 from proofline.agents.explorer import TOOL_NAMES as EXPLORER_TOOLS
@@ -33,6 +34,8 @@ from proofline.agents.triage import (
     draft_report,
     render_bug_body,
 )
+from proofline.guardrails import PolicyViolation
+from proofline.guardrails.targets import Target
 from proofline.llm.budget import Budget, BudgetExceededError, BudgetLimits
 from proofline.llm.client import LLMClient
 from proofline.llm.pricing import PriceTable
@@ -44,19 +47,24 @@ from proofline.rag.search import HybridSearch
 from proofline.rag.store import JsonFileStore
 from proofline.report import ReportData, case_id_of, failures, render
 from proofline.runner.models import CaseResult, Outcome, SandboxResult, is_safe_node
+from proofline.runner.network import RunNetworks, network_name
 from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
-from proofline.storage.models import utcnow
+from proofline.storage.models import Project, utcnow
 from proofline.telemetry import tracer
 from proofline.triage.rules import RERUNS, from_message, from_reruns
 
 if TYPE_CHECKING:
-    from proofline.guardrails.targets import Target, TargetRegistry
+    from proofline.guardrails.targets import TargetRegistry
     from proofline.rag.embeddings import Embedder
     from proofline.rag.store import VectorStore
     from proofline.storage.models import Failure, Run
     from proofline.storage.repo import Repository
 
 LLMFactory = Callable[[Budget, dict[str, Any]], LLMClient]
+# Steps that start sandbox containers or the browser, so need the run's network.
+_SANDBOX_STATES = frozenset(
+    {RunState.EXPLORING, RunState.AUTHORING, RunState.EXECUTING, RunState.TRIAGING}
+)
 
 
 class ToolServers(Protocol):
@@ -122,6 +130,8 @@ class StdioToolServers:
     sandbox_network: str = "proofline-sandbox"
     playwright_mcp_image: str = "mcr.microsoft.com/playwright/mcp"
     docker_binary: str = "docker"
+    # One network per run (runner/network.py) instead of the shared sandbox network.
+    per_run_network: bool = False
     approval_public_key: str | None = None
     # PROOFLINE_EMBEDDING_BASE_URL / _API_KEY / _MODEL for query embeddings in specs-mcp
     embedding: dict[str, str] | None = None
@@ -143,10 +153,13 @@ class StdioToolServers:
             inherit_prefixes=("PROOFLINE_TRACKER_",),
         )
 
+    def network(self, run: Run) -> str:
+        return network_name(run.id) if self.per_run_network else self.sandbox_network
+
     def browser(self, *, run: Run, target: Target) -> ServerSource:
         command = browser_command(
             image=self.playwright_mcp_image,
-            network=self.sandbox_network,
+            network=self.network(run),
             target=target,
             docker=self.docker_binary,
         )
@@ -165,6 +178,7 @@ class StdioToolServers:
                 # registered at runtime, such as benchmark variants).
                 "PROOFLINE_MCP_TARGET_JSON": target.model_dump_json(),
                 "PROOFLINE_MCP_RUN_ID": run.id,
+                "PROOFLINE_SANDBOX_NETWORK": self.network(run),
             },
             cwd=workspace,
             # Remote sandbox (Azure): its API token, job id and the managed identity.
@@ -209,7 +223,9 @@ class Engine:
         embedder: Embedder | None = None,
         vector_store: VectorStore | None = None,
         prices: PriceTable | None = None,
+        networks: RunNetworks | None = None,
     ) -> None:
+        self.networks = networks
         self.embedder = embedder
         self.vector_store = vector_store
         self.prices = prices or PriceTable.load()
@@ -222,10 +238,21 @@ class Engine:
     # -- driving --------------------------------------------------------------
 
     async def drive(self, run_id: str) -> Run:
-        """Advance the run until it reaches a terminal state. Safe to call again."""
-        with tracer().start_as_current_span("run") as span:
+        """Advance the run until it reaches a terminal state. Safe to call again.
+
+        The run is driven in its organization's scope (tenancy.py): every read and
+        write the steps make is confined to that organization."""
+        org = (await self.repo.get_run(run_id)).org_id
+        with tenancy.acting_for(org), tracer().start_as_current_span("run") as span:
+            span.set_attribute("proofline.org_id", org)
             span.set_attribute("proofline.run_id", run_id)
-            run = await self._drive(run_id)
+            try:
+                run = await self._drive(run_id)
+            finally:
+                # Stopped, finished or waiting for a human: nothing runs until the
+                # next drive, which builds the network again.
+                if self.networks is not None:
+                    await self.networks.remove(run_id)
             span.set_attribute("proofline.target", run.target)
             span.set_attribute("proofline.state", run.state)
             span.set_attribute("proofline.cost_usd", run.cost_usd)
@@ -275,6 +302,14 @@ class Engine:
             RunState.REPORTING: self._report,
             RunState.PUBLISHING: self._publish,
         }
+        self._materialize(run)
+        if self.networks is not None and state in _SANDBOX_STATES:
+            await self.networks.ensure(
+                run_id=run.id,
+                org_id=run.org_id,
+                target=self._target(run),
+                registered="target" not in run.config,
+            )
         with tracer().start_as_current_span(f"step.{state}") as span:
             span.set_attribute("proofline.run_id", run.id)
             await steps[state](run)
@@ -296,7 +331,28 @@ class Engine:
         return self.runs_dir / run.id
 
     def _target(self, run: Run) -> Target:
+        """A project's run carries its frozen target; others use the registry."""
+        if "target" in run.config:
+            return Target.model_validate(run.config["target"])
         return self.registry.get(run.target)
+
+    _INPUT_FILES = (("stories", "stories.yaml"), ("openapi", "openapi.json"))
+
+    def _materialize(self, run: Run) -> None:
+        """Write a project run's frozen inputs into its folder (once, on any worker)
+        and point the run's config at them, like a registered target's files."""
+        inputs = run.config.get("inputs")
+        if not inputs:
+            return
+        folder = self.run_dir(run) / "inputs"
+        paths: dict[str, str] = {}
+        for key, filename in self._INPUT_FILES:
+            path = folder / filename
+            if not path.exists():
+                folder.mkdir(parents=True, exist_ok=True)
+                path.write_text(inputs[key], encoding="utf-8")
+            paths[key] = str(path)
+        run.config = {**run.config, **paths}
 
     def _inputs(self, run: Run) -> _Inputs:
         stories = StorySet.load(Path(run.config["stories"]))
@@ -323,8 +379,23 @@ class Engine:
     # -- steps --------------------------------------------------------------------
 
     async def _start(self, run: Run) -> None:
-        self._target(run)  # refuse unregistered targets before spending anything
+        target = self._target(run)  # refuse unregistered targets before spending anything
+        if "target" in run.config:  # a project's run, even if the project is gone
+            await self._check_project(run, target)
         await self.repo.transition(run.id, RunState.INDEXING)
+
+    async def _check_project(self, run: Run, target: Target) -> None:
+        """The project must still exist and its domain still be verified for this host."""
+        project = None
+        if run.project_id is not None:
+            async with self.repo.session() as s:
+                project = await s.get(Project, run.project_id)
+        if project is None:
+            raise PolicyViolation("the run's project was deleted")
+        if project.verified_at is None or project.verified_host != target.host:
+            raise PolicyViolation(
+                f"the domain {target.host} is not verified for project '{project.slug}'"
+            )
 
     def _chunks(self, run: Run) -> list[Chunk]:
         stories = StorySet.load(Path(run.config["stories"]))
