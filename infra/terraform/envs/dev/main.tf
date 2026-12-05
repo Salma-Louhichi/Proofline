@@ -72,6 +72,12 @@ resource "random_password" "sandbox_token" {
   special = false
 }
 
+# Signs the short-lived sign-in state cookie (OpenID Connect).
+resource "random_password" "session_secret" {
+  length  = 48
+  special = false
+}
+
 module "security" {
   source              = "../../modules/security"
   prefix              = local.prefix
@@ -83,6 +89,7 @@ module "security" {
     {
       "api-token"            = random_password.api_token.result
       "remote-sandbox-token" = random_password.sandbox_token.result
+      "session-secret"       = random_password.session_secret.result
       "approval-private-key" = tls_private_key.approval.private_key_pem
       "approval-public-key"  = tls_private_key.approval.public_key_pem
       "llm-api-key"          = module.ai.openai_key
@@ -90,6 +97,7 @@ module "security" {
       "database-url"         = "postgresql+asyncpg://proofline:${module.data.postgres_password}@${module.data.postgres_fqdn}:5432/proofline?ssl=require"
     },
     var.tracker_github_token == "" ? {} : { "tracker-github-token" = var.tracker_github_token },
+    var.oidc_client_secret == "" ? {} : { "oidc-client-secret" = var.oidc_client_secret },
   )
   tags = local.tags
 }
@@ -113,5 +121,10 @@ module "apps" {
   openai_endpoint                = module.ai.openai_endpoint
   search_endpoint                = module.ai.search_endpoint
   app_insights_connection_string = module.monitoring.app_insights_connection_string
+  public_url                     = var.public_url
+  oidc_issuer                    = var.oidc_issuer
+  oidc_client_id                 = var.oidc_client_id
+  oidc_provider_name             = var.oidc_provider_name
+  oidc_trust_email               = var.oidc_trust_email
   tags                           = local.tags
 }

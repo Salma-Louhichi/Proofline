@@ -51,6 +51,37 @@ For an apex domain (`example.com`), use an A record to the environment's static
 IP and validate with `--validation-method HTTP`. The binding lives outside
 Terraform, so a later `terraform apply` leaves it alone.
 
+## Sign-in
+
+People sign in through the organization's identity provider (OpenID Connect).
+Terraform always sets `PROOFLINE_PUBLIC_URL` (the app's address, or
+`public_url` for a custom domain) and a generated session secret in Key
+Vault. The provider is optional: without it, only the API-token sign-in exists.
+
+**Microsoft Entra ID.** In the Azure portal: *Entra ID → App registrations →
+New registration*, platform *Web*, redirect URI
+`<public address>/auth/callback`. Then *Certificates & secrets → New client
+secret*. In `dev.tfvars`:
+
+```hcl
+oidc_issuer        = "https://login.microsoftonline.com/<directory (tenant) id>/v2.0"
+oidc_client_id     = "<application (client) id>"
+oidc_client_secret = "<client secret value>"
+oidc_provider_name = "Microsoft"
+oidc_trust_email   = true   # work accounts have no email_verified claim
+```
+
+**Auth0.** *Applications → Create application → Regular web application*.
+Add `<public address>/auth/callback` to *Allowed Callback URLs*. Then
+`oidc_issuer = "https://<tenant>.<region>.auth0.com/"` with the application's
+client id and secret, and `oidc_provider_name = "Auth0"`. Auth0 sends
+`email_verified`, so leave `oidc_trust_email` off.
+
+`terraform apply`, then open `/review/login`. The first person creates their
+organization, adds a project and verifies its domain. They invite the team
+from *Settings → Members*. Invitations are accepted at sign-in, only for an
+address the provider has verified.
+
 ## Things learned
 
 - **One Container Apps environment per subscription.** The quota API reports

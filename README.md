@@ -116,11 +116,31 @@ one resumes where it stopped ([architecture](docs/architecture.md)).
 
 The API serves a landing page at `http://localhost:8090/`. When a run finds
 bugs it waits for you: open `http://localhost:8090/review`
-(sign in with the API token), edit and approve or reject each bug report and
-the test pull request. Approved items are filed by `tracker-mcp`, locally under
+(sign in with your identity provider, or locally with the API token), edit and
+approve or reject each bug report and the test pull request. Approved items are filed by `tracker-mcp`, locally under
 `runs/<id>/published/` or on GitHub when the target's `tracker` says so. From
 the terminal: `proofline review show <id>`, `proofline review bug <id> <bug>
 approve`, `proofline resume <id>`.
+
+### Organizations and projects
+
+Proofline serves several companies from one deployment. People sign in
+through their organization's identity provider (Entra ID, Auth0 or Okta,
+through OpenID Connect; see [.env.example](.env.example)). The first person
+creates the organization and invites the team as owners, admins, reviewers
+or viewers. An application to test is a **project**: its base URL, user
+stories and OpenAPI document, added under *Settings → Projects*. It runs only
+after the organization proves it controls the host, with a DNS TXT record or
+a file under `/.well-known/`. CI starts runs with an organization API key:
+
+```bash
+curl -X POST https://<proofline>/api/runs -H "Authorization: Bearer pl_..." \
+     -H 'content-type: application/json' -d '{"project": "checkout"}'
+```
+
+Each organization sees only its own runs, reports, projects and keys. The
+database enforces this with row-level security, and each run's tests use their
+own network ([ADR-014](docs/decisions/ADR-014-multi-tenancy.md)).
 
 Each run writes `runs/<run-id>/` with the plan, the generated tests, sandbox
 artifacts, `report.md` (failures, requirement coverage, cost per agent) and,
@@ -160,6 +180,11 @@ in from the first week, and each one has a test. Full model:
   that fails and logs any lookup or connection outside the target's host and port.
 - **Registered targets only**: targets have an owner and a base URL; anything not
   marked `test_env: true` is read-only (GET, HEAD and OPTIONS only).
+- **Proven ownership**: a customer's project runs only after a DNS record or a
+  well-known file proves they control the host; private addresses are refused.
+- **Organizations kept apart**: one scope per request, checked by the
+  application and by PostgreSQL row-level security; sign-in through the
+  customer's identity provider; one internal network per run.
 - **Write scope**: generated files stay inside `generated_tests/`, with no
   `..`, no symlinks, and no `conftest.py` that could switch the guard off.
 - **Untrusted reports**: JUnit XML is parsed with `defusedxml`, with size caps.

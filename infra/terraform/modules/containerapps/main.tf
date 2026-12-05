@@ -5,6 +5,7 @@ locals {
   placeholder = "mcr.microsoft.com/k8se/quickstart:latest"
   image       = { for name in ["proofline", "proofline-runner", "shoplite"] : name => var.image_tag == "" ? local.placeholder : "${azurerm_container_registry.this.login_server}/${name}:${var.image_tag}" }
   kv_secrets  = { for k, id in var.secret_ids : replace(k, "_", "-") => id }
+  public_url  = var.public_url != "" ? var.public_url : "https://${var.api_app_name}.${azurerm_container_app_environment.this.default_domain}"
 }
 
 # Basic SKU: public network access cannot be disabled (Premium only); pulls
@@ -72,7 +73,7 @@ resource "azurerm_container_app" "api" {
   }
 
   dynamic "secret" {
-    for_each = { for k, v in local.kv_secrets : k => v if contains(["api-token", "approval-private-key", "database-url", "remote-sandbox-token"], k) }
+    for_each = { for k, v in local.kv_secrets : k => v if contains(["api-token", "approval-private-key", "database-url", "remote-sandbox-token", "session-secret", "oidc-client-secret"], k) }
     content {
       name                = secret.key
       key_vault_secret_id = secret.value
@@ -127,6 +128,35 @@ resource "azurerm_container_app" "api" {
       env {
         name  = "PROOFLINE_APPLICATIONINSIGHTS_CONNECTION_STRING"
         value = var.app_insights_connection_string
+      }
+      # Sign-in: the address users reach (redirect URI, Secure cookies behind the
+      # ingress), the session secret, and the identity provider when configured.
+      env {
+        name  = "PROOFLINE_PUBLIC_URL"
+        value = local.public_url
+      }
+      env {
+        name        = "PROOFLINE_SESSION_SECRET"
+        secret_name = "session-secret"
+      }
+      dynamic "env" {
+        for_each = { for k, v in {
+          PROOFLINE_OIDC_ISSUER        = var.oidc_issuer
+          PROOFLINE_OIDC_CLIENT_ID     = var.oidc_client_id
+          PROOFLINE_OIDC_PROVIDER_NAME = var.oidc_provider_name
+          PROOFLINE_OIDC_TRUST_EMAIL   = var.oidc_trust_email ? "true" : ""
+        } : k => v if v != "" }
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = contains(keys(local.kv_secrets), "oidc-client-secret") ? ["oidc"] : []
+        content {
+          name        = "PROOFLINE_OIDC_CLIENT_SECRET"
+          secret_name = "oidc-client-secret"
+        }
       }
     }
   }

@@ -97,7 +97,17 @@ $0.083).
 | `test_files` | generated modules (path, content); the source of truth for execution and repairs |
 | `failures` | every failing test: reruns, verdict, confidence, who decided, repair attempts |
 | `bug_reports` | drafted reports (title, severity, criterion, Markdown body, attachments), status, issue URL |
-| `approvals` | each human decision, approver, reason, content hash and signed token |
+| `approvals` | each human decision, approver (and their user id), reason, content hash and signed token |
+| `organizations` | customers; every row above carries its `org_id` |
+| `users`, `memberships`, `invitations` | people (issuer and subject from the identity provider), their role per organization, pending invitations by email |
+| `web_sessions` | signed-in browsers (SHA-256 of the cookie, user, current organization, expiry) |
+| `api_keys` | per-organization keys for CI (SHA-256, prefix, last use, revocation) |
+| `projects` | an organization's applications: base URL, test environment or not, stories, OpenAPI, domain verification |
+
+Every tenant table has a row-level security policy in PostgreSQL: rows are
+visible and writable only when `org_id` matches the organization the
+transaction acts for ([ADR-014](decisions/ADR-014-multi-tenancy.md)). A run of
+a project freezes the project (target and input files) into its config.
 
 Migrations: Alembic (`proofline db upgrade`). A unit test fails if the models
 and the migrations ever differ.
@@ -108,7 +118,8 @@ and the migrations ever differ.
 | --- | --- |
 | CLI | `proofline run`, `worker`, `api`, `runs list`, `runs cancel`, `db upgrade`, `bench check/score/branches`, `sandbox run`, `targets list` |
 | Review | `/review` pages (HTMX), `proofline review show/plan/bug/test-pr/verdict`, `GET /api/runs/{id}/review` and the `.../decision` routes |
-| REST | `POST /api/runs`, `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/results`, `GET /api/runs/{id}/report`, `POST /api/runs/{id}/cancel`, `GET /api/health` |
+| Web | `/` landing, `/review/login` and `/auth/start` → `/auth/callback` (OpenID Connect), `/onboarding`, `/review` runs and decisions, `/settings/projects` (create, verify the domain, start runs), `/settings/members`, `/settings/api-keys` |
+| REST | `POST /api/runs` (`project` or, for the default organization, `target`), `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/results`, `GET /api/runs/{id}/report`, `POST /api/runs/{id}/cancel`, `GET /api/health` |
 | MCP | runner-mcp: `write_test`, `check_tests` (author) / `run_tests` (executor, parallel batches per target); specs-mcp: `search_specs`, `get_story`, `get_openapi`; Playwright MCP (Explorer): navigation, snapshots, clicks, typing, forms; tracker-mcp: `draft_issue`, `open_test_pr` (signed approval required) |
 
 

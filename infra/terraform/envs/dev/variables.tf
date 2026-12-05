@@ -32,3 +32,30 @@ variable "key_vault_admin_object_ids" {
   type        = list(string)
   default     = []
 }
+
+# Sign-in with an OpenID Connect provider (docs/azure.md, "Sign-in").
+variable "public_url" {
+  type    = string
+  default = ""
+}
+variable "oidc_issuer" {
+  type    = string
+  default = ""
+}
+variable "oidc_client_id" {
+  type    = string
+  default = ""
+}
+variable "oidc_client_secret" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+variable "oidc_provider_name" {
+  type    = string
+  default = ""
+}
+variable "oidc_trust_email" {
+  type    = bool
+  default = false
+}

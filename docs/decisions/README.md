@@ -18,3 +18,4 @@ and the trade-offs accepted. Format: context → decision → consequences.
 | [011](ADR-011-hybrid-retrieval.md) | Hybrid retrieval over requirements, with one interface and three stores | Accepted |
 | [012](ADR-012-azure-sandbox.md) | On Azure, the sandbox is a Container Apps Job in a subnet with no internet | Accepted |
 | [013](ADR-013-terraform-and-bicep.md) | Terraform is the source of truth; Bicep for comparison on the runner job | Accepted |
+| [014](ADR-014-multi-tenancy.md) | Organizations are separated in the database, at sign-in and on the network | Accepted |

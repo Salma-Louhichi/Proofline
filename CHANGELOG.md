@@ -8,6 +8,30 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Organizations ([ADR-014](docs/decisions/ADR-014-multi-tenancy.md)): every
+  run, event, test file, failure, bug report and approval belongs to one;
+  existing data moves to a default organization (migration 0005). Each request
+  and each run acts for one organization, enforced by the repository and by
+  PostgreSQL row-level security.
+- Sign-in with OpenID Connect (Entra ID, Auth0, Okta): PKCE, state, nonce and
+  signature checks, server-side sessions, onboarding, an organization
+  switcher. Roles: owner, admin, reviewer, viewer. Members are invited by email
+  and join when the provider confirms the address.
+- Approvals record the signed-in user's id, and the organization is inside the
+  signed token.
+- API keys per organization (`pl_…`) under *Settings → API keys*: stored as
+  hashes, shown once, revocable.
+- Projects under *Settings → Projects*: base URL, test environment or not,
+  stories and OpenAPI (uploaded or pasted, validated). A domain check (DNS TXT
+  `_proofline.<host>` or `/.well-known/proofline-verification.txt`) is needed
+  before any run; private addresses are refused. A run freezes the project.
+  `POST /api/runs` takes `{"project": "<slug>"}`.
+- One internal Docker network per run, labelled with its organization: only
+  the run's containers and one route to its target, through a forwarder
+  for applications on the internet. It is removed when the run stops.
+- Terraform: `PROOFLINE_PUBLIC_URL`, a generated session secret, and optional
+  OpenID Connect settings (docs/azure.md, "Sign-in").
+
 - A public landing page at `/`: what Proofline does, the six steps, the
   benchmark and ablation results, the guardrails, with links to the source and
   the documents.
@@ -28,6 +52,10 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The review pages use the new sign-in; the API-token sign-in remains for local
+  use (`PROOFLINE_TOKEN_SIGN_IN`) and acts for the default organization.
+- `POST /api/runs` with `target` (registered in `targets.yaml`) is limited to
+  the default organization; an invalid key is now 401 instead of 503.
 - The API container app is named `proofline`, so its address is
   `https://proofline.<environment domain>` instead of `ca-proofline-dev-api.…`.
   The next deploy recreates the app (new address, same database).
