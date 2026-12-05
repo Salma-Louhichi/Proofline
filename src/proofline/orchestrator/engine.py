@@ -47,6 +47,7 @@ from proofline.rag.search import HybridSearch
 from proofline.rag.store import JsonFileStore
 from proofline.report import ReportData, case_id_of, failures, render
 from proofline.runner.models import CaseResult, Outcome, SandboxResult, is_safe_node
+from proofline.runner.network import RunNetworks, network_name
 from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
 from proofline.storage.models import Project, utcnow
 from proofline.telemetry import tracer
@@ -60,6 +61,10 @@ if TYPE_CHECKING:
     from proofline.storage.repo import Repository
 
 LLMFactory = Callable[[Budget, dict[str, Any]], LLMClient]
+# Steps that start sandbox containers or the browser, so need the run's network.
+_SANDBOX_STATES = frozenset(
+    {RunState.EXPLORING, RunState.AUTHORING, RunState.EXECUTING, RunState.TRIAGING}
+)
 
 
 class ToolServers(Protocol):
@@ -125,6 +130,8 @@ class StdioToolServers:
     sandbox_network: str = "proofline-sandbox"
     playwright_mcp_image: str = "mcr.microsoft.com/playwright/mcp"
     docker_binary: str = "docker"
+    # One network per run (runner/network.py) instead of the shared sandbox network.
+    per_run_network: bool = False
     approval_public_key: str | None = None
     # PROOFLINE_EMBEDDING_BASE_URL / _API_KEY / _MODEL for query embeddings in specs-mcp
     embedding: dict[str, str] | None = None
@@ -146,10 +153,13 @@ class StdioToolServers:
             inherit_prefixes=("PROOFLINE_TRACKER_",),
         )
 
+    def network(self, run: Run) -> str:
+        return network_name(run.id) if self.per_run_network else self.sandbox_network
+
     def browser(self, *, run: Run, target: Target) -> ServerSource:
         command = browser_command(
             image=self.playwright_mcp_image,
-            network=self.sandbox_network,
+            network=self.network(run),
             target=target,
             docker=self.docker_binary,
         )
@@ -168,6 +178,7 @@ class StdioToolServers:
                 # registered at runtime, such as benchmark variants).
                 "PROOFLINE_MCP_TARGET_JSON": target.model_dump_json(),
                 "PROOFLINE_MCP_RUN_ID": run.id,
+                "PROOFLINE_SANDBOX_NETWORK": self.network(run),
             },
             cwd=workspace,
             # Remote sandbox (Azure): its API token, job id and the managed identity.
@@ -212,7 +223,9 @@ class Engine:
         embedder: Embedder | None = None,
         vector_store: VectorStore | None = None,
         prices: PriceTable | None = None,
+        networks: RunNetworks | None = None,
     ) -> None:
+        self.networks = networks
         self.embedder = embedder
         self.vector_store = vector_store
         self.prices = prices or PriceTable.load()
@@ -233,7 +246,13 @@ class Engine:
         with tenancy.acting_for(org), tracer().start_as_current_span("run") as span:
             span.set_attribute("proofline.org_id", org)
             span.set_attribute("proofline.run_id", run_id)
-            run = await self._drive(run_id)
+            try:
+                run = await self._drive(run_id)
+            finally:
+                # Stopped, finished or waiting for a human: nothing runs until the
+                # next drive, which builds the network again.
+                if self.networks is not None:
+                    await self.networks.remove(run_id)
             span.set_attribute("proofline.target", run.target)
             span.set_attribute("proofline.state", run.state)
             span.set_attribute("proofline.cost_usd", run.cost_usd)
@@ -284,6 +303,13 @@ class Engine:
             RunState.PUBLISHING: self._publish,
         }
         self._materialize(run)
+        if self.networks is not None and state in _SANDBOX_STATES:
+            await self.networks.ensure(
+                run_id=run.id,
+                org_id=run.org_id,
+                target=self._target(run),
+                registered="target" not in run.config,
+            )
         with tracer().start_as_current_span(f"step.{state}") as span:
             span.set_attribute("proofline.run_id", run.id)
             await steps[state](run)

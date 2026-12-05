@@ -8,12 +8,17 @@ from typing import Any
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from proofline.runner.network import GATEWAY_IMAGE
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PROOFLINE_", env_file=".env", extra="ignore")
 
     runner_image: str = "proofline-runner:dev"
-    sandbox_network: str = "proofline-sandbox"
+    sandbox_network: str = "proofline-sandbox"  # shared: registered targets live here
+    # Each run gets its own internal network (runner/network.py); off = the shared one.
+    sandbox_per_run_network: bool = True
+    gateway_image: str = GATEWAY_IMAGE  # forwards a run's network to its customer's host
     targets_file: Path = Path("targets.yaml")
     runs_dir: Path = Path("runs")
     docker_binary: str = "docker"
