@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import yaml
 from mcp import StdioServerParameters
 
+from proofline import tenancy
 from proofline.agents.author import AuthoredTests, author_tests, repair_test
 from proofline.agents.base import AgentError
 from proofline.agents.explorer import TOOL_NAMES as EXPLORER_TOOLS
@@ -222,8 +223,13 @@ class Engine:
     # -- driving --------------------------------------------------------------
 
     async def drive(self, run_id: str) -> Run:
-        """Advance the run until it reaches a terminal state. Safe to call again."""
-        with tracer().start_as_current_span("run") as span:
+        """Advance the run until it reaches a terminal state. Safe to call again.
+
+        The run is driven in its organization's scope (tenancy.py): every read and
+        write the steps make is confined to that organization."""
+        org = (await self.repo.get_run(run_id)).org_id
+        with tenancy.acting_for(org), tracer().start_as_current_span("run") as span:
+            span.set_attribute("proofline.org_id", org)
             span.set_attribute("proofline.run_id", run_id)
             run = await self._drive(run_id)
             span.set_attribute("proofline.target", run.target)

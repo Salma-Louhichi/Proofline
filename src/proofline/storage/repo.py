@@ -3,6 +3,11 @@
 Leases make runs crash-safe: a worker owns a run only while its lease is fresh.
 Claiming is a single conditional UPDATE (compare-and-set), so it is atomic on
 PostgreSQL and SQLite alike and two workers can never own the same run.
+
+Tenancy (tenancy.py): every session reads the current scope. Queries on customer
+tables are filtered to the organization, new rows are stamped with it, and on
+PostgreSQL the transaction runs as ``proofline_app`` with ``app.org_id`` set, so
+row-level security applies even to SQL that forgets a filter.
 """
 
 from __future__ import annotations
@@ -12,20 +17,25 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CursorResult, delete, or_, select, update
+from sqlalchemy import CursorResult, delete, event, or_, select, text, update
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
+from proofline import tenancy
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState, check_transition
 from proofline.storage.models import (
+    ApiKey,
     Approval,
     Base,
     BugReport,
     Failure,
+    Invitation,
+    Project,
     Run,
     RunEvent,
     SandboxJob,
@@ -42,6 +52,57 @@ class RunNotFoundError(KeyError):
     pass
 
 
+APP_ROLE = "proofline_app"  # created by migration 0005; subject to row-level security
+TENANT_MODELS: tuple[type[Base], ...] = (
+    Run, RunEvent, StoryWork, TestFile, Failure, BugReport, Approval, Project, ApiKey, Invitation
+)  # fmt: skip
+
+
+class TenantSession(Session):
+    """Sessions of the repository; the listeners below apply the tenancy scope."""
+
+
+@event.listens_for(TenantSession, "do_orm_execute")
+def _filter_to_scope(state: ORMExecuteState) -> None:
+    org = tenancy.org_id()
+    if org is None or state.is_column_load or state.is_relationship_load:
+        return
+    if state.is_select or state.is_update or state.is_delete:
+        state.statement = state.statement.options(
+            *(
+                with_loader_criteria(model, lambda cls: cls.org_id == org, include_aliases=True)
+                for model in TENANT_MODELS
+            )
+        )
+
+
+def _run_org(session: Session, run_id: str) -> str:
+    """The organization of a run: pending in this flush, already loaded, or stored."""
+    for obj in (*session.new, *session.identity_map.values()):
+        if isinstance(obj, Run) and obj.id == run_id and obj.org_id:
+            return obj.org_id
+    with session.no_autoflush:
+        return session.execute(select(Run.org_id).where(Run.id == run_id)).scalar_one()
+
+
+@event.listens_for(TenantSession, "before_flush")
+def _stamp_org(session: Session, _context: Any, _instances: Any) -> None:
+    org = tenancy.org_id()
+    for obj in session.new:
+        if not isinstance(obj, TENANT_MODELS):
+            continue
+        current = getattr(obj, "org_id", None)
+        if org is not None:
+            if current not in (None, org):
+                raise tenancy.TenancyError("refusing to write a row for another organization")
+            obj.org_id = org  # type: ignore[attr-defined]
+        elif current is None:
+            run_id = getattr(obj, "run_id", None)
+            if run_id is None:
+                raise tenancy.TenancyError(f"{type(obj).__name__} needs an organization")
+            obj.org_id = _run_org(session, run_id)  # type: ignore[attr-defined]
+
+
 def new_run_id() -> str:
     return f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
 
@@ -56,7 +117,10 @@ def make_engine(url: str) -> AsyncEngine:
 class Repository:
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
-        self._sessions = async_sessionmaker(engine, expire_on_commit=False)
+        self._sessions = async_sessionmaker(
+            engine, expire_on_commit=False, sync_session_class=TenantSession
+        )
+        self._postgres = engine.dialect.name == "postgresql"
 
     async def create_schema(self) -> None:
         """For tests and local SQLite. Deployments use Alembic migrations."""
@@ -66,12 +130,41 @@ class Repository:
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
         async with self._sessions() as session, session.begin():
+            if self._postgres:
+                # Local to this transaction: the role that row-level security applies
+                # to, and the organization (or system scope) the policies compare with.
+                await session.execute(
+                    text(
+                        "SELECT set_config('role', :role, true), "
+                        "set_config('app.org_id', :org, true), "
+                        "set_config('app.scope', :scope, true)"
+                    ),
+                    {
+                        "role": APP_ROLE,
+                        "org": tenancy.org_id() or "",
+                        "scope": "system" if tenancy.is_system() else "tenant",
+                    },
+                )
             yield session
 
     # -- runs ---------------------------------------------------------------
 
-    async def create_run(self, target: str, config: dict[str, Any]) -> Run:
-        run = Run(id=new_run_id(), target=target, state=RunState.QUEUED, config=config)
+    async def create_run(
+        self,
+        target: str,
+        config: dict[str, Any],
+        *,
+        org_id: str | None = None,
+        project_id: str | None = None,
+    ) -> Run:
+        run = Run(
+            id=new_run_id(),
+            org_id=org_id or tenancy.org_id() or tenancy.DEFAULT_ORG,
+            project_id=project_id,
+            target=target,
+            state=RunState.QUEUED,
+            config=config,
+        )
         async with self.session() as s:
             s.add(run)
             s.add(RunEvent(run_id=run.id, kind="created", to_state=RunState.QUEUED, detail=config))
