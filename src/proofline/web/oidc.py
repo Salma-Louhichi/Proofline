@@ -103,18 +103,26 @@ class OIDCClient:
 
     async def config(self) -> dict[str, Any]:
         if self._config is None:
-            async with self._http() as http:
-                response = await http.get(f"{self.issuer}/.well-known/openid-configuration")
-                response.raise_for_status()
-                self._config = response.json()
+            try:
+                async with self._http() as http:
+                    response = await http.get(f"{self.issuer}/.well-known/openid-configuration")
+                    response.raise_for_status()
+                    self._config = response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                raise SignInError(
+                    f"the identity provider could not be reached ({type(exc).__name__})"
+                ) from exc
         return self._config
 
     async def _keys(self, *, refresh: bool = False) -> dict[str, Any]:
         if self._jwks is None or refresh:
-            async with self._http() as http:
-                response = await http.get((await self.config())["jwks_uri"])
-                response.raise_for_status()
-                self._jwks = response.json()
+            try:
+                async with self._http() as http:
+                    response = await http.get((await self.config())["jwks_uri"])
+                    response.raise_for_status()
+                    self._jwks = response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                raise SignInError("the identity provider's keys could not be fetched") from exc
         return self._jwks
 
     def new_login(self, next_url: str) -> LoginState:
@@ -143,19 +151,23 @@ class OIDCClient:
 
     async def finish(self, *, code: str, login: LoginState, redirect_uri: str) -> Identity:
         """Exchange the code, verify the ID token, return who signed in."""
-        async with self._http() as http:
-            response = await http.post(
-                (await self.config())["token_endpoint"],
-                data={
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": redirect_uri,
-                    "client_id": self.client_id,
-                    "client_secret": self.client_secret,
-                    "code_verifier": login.verifier,
-                },
-                headers={"Accept": "application/json"},
-            )
+        token_endpoint = (await self.config())["token_endpoint"]
+        try:
+            async with self._http() as http:
+                response = await http.post(
+                    token_endpoint,
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": redirect_uri,
+                        "client_id": self.client_id,
+                        "client_secret": self.client_secret,
+                        "code_verifier": login.verifier,
+                    },
+                    headers={"Accept": "application/json"},
+                )
+        except httpx.HTTPError as exc:
+            raise SignInError("the identity provider could not be reached") from exc
         if response.status_code != 200:
             raise SignInError(f"the provider refused the sign-in ({response.status_code})")
         id_token = response.json().get("id_token")
