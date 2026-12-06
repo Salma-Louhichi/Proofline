@@ -56,6 +56,14 @@ services:
       PROOFLINE_LLM_MODEL: ${PROOFLINE_LLM_MODEL:-gpt-5-mini}
       # Only the API can sign approvals (review pages, /api/runs/{id}/.../decision).
       PROOFLINE_APPROVAL_PRIVATE_KEY: ${PROOFLINE_APPROVAL_PRIVATE_KEY:-}
+      # Sign-in with an OpenID Connect provider (optional; see .env.example).
+      PROOFLINE_PUBLIC_URL: ${PROOFLINE_PUBLIC_URL:-http://localhost:${PROOFLINE_API_PORT:-8090}}
+      PROOFLINE_SESSION_SECRET: ${PROOFLINE_SESSION_SECRET:-}
+      PROOFLINE_OIDC_ISSUER: ${PROOFLINE_OIDC_ISSUER:-}
+      PROOFLINE_OIDC_CLIENT_ID: ${PROOFLINE_OIDC_CLIENT_ID:-}
+      PROOFLINE_OIDC_CLIENT_SECRET: ${PROOFLINE_OIDC_CLIENT_SECRET:-}
+      PROOFLINE_OIDC_PROVIDER_NAME: ${PROOFLINE_OIDC_PROVIDER_NAME:-your identity provider}
+      PROOFLINE_OIDC_TRUST_EMAIL: ${PROOFLINE_OIDC_TRUST_EMAIL:-false}
       PROOFLINE_RUNS_DIR: ${PWD}/runs
     volumes:
       - ${PWD}/runs:${PWD}/runs:ro  # screenshots shown on the review pages
