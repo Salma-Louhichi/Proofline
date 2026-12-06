@@ -246,7 +246,13 @@ async def oidc_start(
     if oidc is None:
         raise HTTPException(404, "single sign-on is not configured")
     login = oidc.new_login(safe_next(next_url))
-    response = RedirectResponse(await oidc.authorize_url(login, _redirect_uri(request)), 303)
+    try:
+        location = await oidc.authorize_url(login, _redirect_uri(request))
+    except SignInError as exc:
+        return login_page(
+            request, next=login.next, error=f"Sign-in is unavailable: {exc}.", status_code=503
+        )
+    response = RedirectResponse(location, 303)
     response.set_cookie(
         LOGIN_COOKIE,
         seal(_state_secret(request), login.__dict__),

@@ -164,3 +164,18 @@ async def test_sign_out_ends_the_session_on_the_server(
         assert await state.accounts.resolve_session(secret) is None
     client.cookies.set("proofline_session", secret)  # a stolen copy is useless now
     assert (await client.get("/review")).status_code == 303
+
+
+async def test_an_unreachable_provider_gives_a_clear_page_not_a_crash(
+    client: httpx.AsyncClient, idp: FakeIdP, state: App
+) -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("blocked", request=request)
+
+    assert state.oidc is not None
+    state.oidc._transport = httpx.MockTransport(down)
+    state.oidc._config = None
+    response = await client.get("/auth/start")
+    assert response.status_code == 503
+    assert "Sign-in is unavailable" in response.text
+    assert "could not be reached" in response.text
