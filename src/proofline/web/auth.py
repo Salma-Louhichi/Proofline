@@ -253,12 +253,16 @@ async def oidc_start(
             request, next=login.next, error=f"Sign-in is unavailable: {exc}.", status_code=503
         )
     response = RedirectResponse(location, 303)
+    secure = _secure(request)
     response.set_cookie(
         LOGIN_COOKIE,
         seal(_state_secret(request), login.__dict__),
         httponly=True,
-        samesite="lax",
-        secure=_secure(request),
+        # The provider posts the ID token back from its own site (form_post); a lax
+        # cookie would not come with that POST. "none" needs https, and the cookie
+        # is still bound to this sign-in by the state and nonce it carries.
+        samesite="none" if oidc.form_post and secure else "lax",
+        secure=secure,
         max_age=600,
         path="/auth",
     )
@@ -272,19 +276,51 @@ async def oidc_callback(
     state: str | None = None,
     error: str | None = None,
 ) -> Response:
+    """Authorization code flow: the provider redirects back with a code."""
+    return await _callback(request, state=state, error=error, code=code)
+
+
+@router.post("/auth/callback")
+async def oidc_form_post(
+    request: Request,
+    id_token: Annotated[str | None, Form(max_length=16_384)] = None,
+    state: Annotated[str | None, Form(max_length=512)] = None,
+    error: Annotated[str | None, Form(max_length=512)] = None,
+) -> Response:
+    """Pinned-metadata flow: the provider posts the ID token back from its own site,
+    so there is no same-origin check; the state and nonce bind it to this browser."""
+    return await _callback(request, state=state, error=error, id_token=id_token)
+
+
+async def _callback(
+    request: Request,
+    *,
+    state: str | None,
+    error: str | None,
+    code: str | None = None,
+    id_token: str | None = None,
+) -> Response:
     app = app_of(request)
-    if app.oidc is None:
+    oidc = app.oidc
+    if oidc is None or (id_token is not None and not oidc.form_post):
         raise HTTPException(404, "single sign-on is not configured")
     try:
         if error:
             raise SignInError(f"the provider said: {error}")
         saved = unseal(_state_secret(request), request.cookies.get(LOGIN_COOKIE, ""))
         login = LoginState(**{k: saved[k] for k in ("state", "nonce", "verifier", "next")})
-        if not code or not state or not secrets.compare_digest(state, login.state):
+        if not state or not secrets.compare_digest(state, login.state):
             raise SignInError("the sign-in response does not match this browser")
-        identity = await app.oidc.finish(
-            code=code, login=login, redirect_uri=_redirect_uri(request)
-        )
+        if oidc.form_post:
+            if not id_token:
+                raise SignInError("the provider sent no ID token")
+            identity = await oidc.finish_id_token(id_token=id_token, login=login)
+        else:
+            if not code:
+                raise SignInError("the provider sent no code")
+            identity = await oidc.finish(
+                code=code, login=login, redirect_uri=_redirect_uri(request)
+            )
     except SignInError as exc:
         return login_page(request, next=REVIEW, error=f"Sign-in failed: {exc}.", status_code=400)
     with tenancy.system():

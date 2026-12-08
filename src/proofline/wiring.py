@@ -22,7 +22,7 @@ from proofline.storage.accounts import Accounts
 from proofline.storage.migrate import upgrade_async
 from proofline.storage.repo import Repository, make_engine
 from proofline.telemetry import setup as setup_tracing
-from proofline.web.oidc import OIDCClient
+from proofline.web.oidc import OIDCClient, ProviderMetadata
 
 if TYPE_CHECKING:
     from proofline.llm.budget import Budget
@@ -163,12 +163,22 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
         if per_run
         else None,
     )
-    oidc = None
-    if settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret:
-        oidc = OIDCClient(
-            issuer=settings.oidc_issuer,
-            client_id=settings.oidc_client_id,
-            client_secret=settings.oidc_client_secret.get_secret_value(),
-            trust_email=settings.oidc_trust_email,
-        )
-    return App(settings, repo, registry, engine, oidc)
+    return App(settings, repo, registry, engine, oidc_client(settings))
+
+
+def oidc_client(settings: Settings) -> OIDCClient | None:
+    """Single sign-on if it is configured: code flow with a client secret, or pinned
+    metadata (no secret, no call to the provider). Bad metadata stops the start."""
+    if not settings.oidc_issuer or not settings.oidc_client_id:
+        return None
+    metadata = ProviderMetadata.parse(settings.oidc_metadata) if settings.oidc_metadata else None
+    secret = settings.oidc_client_secret
+    if metadata is None and secret is None:
+        return None
+    return OIDCClient(
+        issuer=settings.oidc_issuer,
+        client_id=settings.oidc_client_id,
+        client_secret=secret.get_secret_value() if secret else "",
+        trust_email=settings.oidc_trust_email,
+        metadata=metadata,
+    )

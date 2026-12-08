@@ -50,6 +50,11 @@ All notable changes are listed here. The format follows
 - Terraform output `domain_verification_id` and the steps to put the API on a
   custom domain (docs/azure.md).
 
+- Sign-in without internet egress ([ADR-015](docs/decisions/ADR-015-sealed-sign-in.md)):
+  the deploy pins the identity provider's metadata and keys, and the provider
+  posts the ID token back through the browser, so sign-in works on Azure while
+  the subnet stays closed.
+
 ### Changed
 
 - The deploy starts the PostgreSQL server first if it was stopped between demos;

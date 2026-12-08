@@ -144,6 +144,7 @@ resource "azurerm_container_app" "api" {
           PROOFLINE_OIDC_ISSUER        = var.oidc_issuer
           PROOFLINE_OIDC_CLIENT_ID     = var.oidc_client_id
           PROOFLINE_OIDC_PROVIDER_NAME = var.oidc_provider_name
+          PROOFLINE_OIDC_METADATA      = var.oidc_metadata
           PROOFLINE_OIDC_TRUST_EMAIL   = var.oidc_trust_email ? "true" : ""
         } : k => v if v != "" }
         content {

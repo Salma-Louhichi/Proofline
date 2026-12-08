@@ -58,6 +58,11 @@ variable "oidc_client_id" {
   type    = string
   default = ""
 }
+variable "oidc_metadata" {
+  description = "Pinned provider metadata (issuer, authorization endpoint, public keys) as JSON; the app then never calls the provider"
+  type        = string
+  default     = ""
+}
 variable "oidc_provider_name" {
   type    = string
   default = ""
