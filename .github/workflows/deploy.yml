@@ -32,6 +32,9 @@ env:
   TF_VAR_oidc_provider_name: ${{ vars.OIDC_PROVIDER_NAME }}
   TF_VAR_oidc_trust_email: ${{ vars.OIDC_TRUST_EMAIL || 'false' }}
   TF_VAR_public_url: ${{ vars.PUBLIC_URL }}
+  # The apps have no internet egress, so the provider's metadata and public keys are
+  # fetched here and pinned in the app (ADR-015). "false" uses the code flow instead.
+  OIDC_PIN_METADATA: ${{ vars.OIDC_PIN_METADATA || 'true' }}
   REGISTRY: ${{ vars.ACR_NAME }}
   TF_DIR: infra/terraform/envs/dev
   RESOURCE_GROUP: rg-proofline-dev
@@ -59,6 +62,16 @@ jobs:
           if [ "$state" = "Stopped" ]; then
             az postgres flexible-server start -g "$RESOURCE_GROUP" -n "$POSTGRES_SERVER"
           fi
+      - name: Pin the identity provider's metadata
+        if: env.TF_VAR_oidc_issuer != '' && env.OIDC_PIN_METADATA == 'true'
+        run: |
+          issuer="${TF_VAR_oidc_issuer%/}"
+          config=$(curl -sfS --max-time 20 "$issuer/.well-known/openid-configuration")
+          jwks=$(curl -sfS --max-time 20 "$(jq -r .jwks_uri <<<"$config")")
+          metadata=$(jq -cn --argjson c "$config" --argjson k "$jwks" \
+            '{issuer: $c.issuer, authorization_endpoint: $c.authorization_endpoint, jwks: {keys: $k.keys}}')
+          echo "Pinned $(jq '.jwks.keys | length' <<<"$metadata") signing keys of $(jq -r .issuer <<<"$metadata")"
+          echo "TF_VAR_oidc_metadata=$metadata" >> "$GITHUB_ENV"
       - name: Build and push images
         # ACR Tasks are not permitted on this subscription, so images are built on the
         # (amd64) runner and pushed with an Entra ID token from the OIDC login.

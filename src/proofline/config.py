@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     oidc_client_secret: SecretStr | None = None
     oidc_provider_name: str = "your identity provider"  # "Microsoft", "Auth0", ...
     oidc_trust_email: bool = False  # Entra ID: emails are managed by the tenant
+    # Pinned provider metadata, JSON {"issuer", "authorization_endpoint", "jwks"}: the
+    # server then never calls the provider (no internet egress); the ID token is posted
+    # back through the browser. The deploy fetches it (ADR-015). No client secret needed.
+    oidc_metadata: str | None = None
     token_sign_in: bool = True  # turn off in production once SSO works
     # Projects (customer apps) may not point at private or link-local addresses.
     allow_private_targets: bool = False
@@ -96,6 +100,7 @@ class Settings(BaseSettings):
         "oidc_issuer",
         "oidc_client_id",
         "oidc_client_secret",
+        "oidc_metadata",
         mode="before",
     )
     @classmethod

@@ -25,7 +25,7 @@ from proofline.api.app import create_app
 from proofline.config import Settings
 from proofline.guardrails.targets import TargetRegistry
 from proofline.storage.repo import Repository, make_engine
-from proofline.web.oidc import OIDCClient
+from proofline.web.oidc import OIDCClient, ProviderMetadata
 from proofline.wiring import App
 
 ISSUER = "https://idp.test"
@@ -69,9 +69,21 @@ class FakeIdP:
             return httpx.Response(200, json={"id_token": self.id_token()})
         return httpx.Response(404)
 
+    def metadata(self) -> ProviderMetadata:
+        return ProviderMetadata(
+            issuer=ISSUER, authorization_endpoint=f"{ISSUER}/authorize", jwks=self.jwks()
+        )
+
+
+def no_network(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"pinned sign-in must not call the provider: {request.url}")
+
 
 @asynccontextmanager
-async def sso_app(tmp_path: Path, repo_root: Path, idp: FakeIdP) -> AsyncIterator[App]:
+async def sso_app(
+    tmp_path: Path, repo_root: Path, idp: FakeIdP, *, pinned: bool = False
+) -> AsyncIterator[App]:
+    """pinned: the provider's metadata is configured, and any call to it fails the test."""
     repo = Repository(make_engine(f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"))
     await repo.create_schema()
     registry = TargetRegistry.load(repo_root / "targets.yaml")
@@ -86,8 +98,9 @@ async def sso_app(tmp_path: Path, repo_root: Path, idp: FakeIdP) -> AsyncIterato
     oidc = OIDCClient(
         issuer=ISSUER,
         client_id=CLIENT,
-        client_secret="s",
-        transport=httpx.MockTransport(idp.handler),
+        client_secret="" if pinned else "s",
+        metadata=idp.metadata() if pinned else None,
+        transport=httpx.MockTransport(no_network if pinned else idp.handler),
     )
     try:
         yield App(settings, repo, registry, engine, oidc)

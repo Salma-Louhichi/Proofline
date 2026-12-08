@@ -1,9 +1,16 @@
 """Sign-in with an OpenID Connect provider (Microsoft Entra ID, Auth0, Okta, ...).
 
-Authorization code flow with PKCE. The state, nonce and code verifier travel in a
-short-lived signed cookie; the ID token's signature is checked against the
-provider's published keys (JWKS), along with its issuer, audience, expiry and
-nonce. Proofline never sees a password.
+Two ways, one check. By default: authorization code flow with PKCE; the server
+fetches the provider's metadata and keys and exchanges the code. With pinned
+metadata (``ProviderMetadata``: issuer, authorization endpoint and keys, supplied
+at deploy time) the server never calls the provider: it asks for the ID token
+itself, which the provider posts back through the browser (``form_post``). That
+is for deployments whose network allows no egress to the internet (ADR-015).
+
+Either way the state, nonce and code verifier travel in a short-lived signed
+cookie, and the ID token's signature is checked against the provider's keys
+(JWKS), along with its issuer, audience, expiry and nonce. Proofline never sees
+a password.
 """
 
 from __future__ import annotations
@@ -36,6 +43,35 @@ class Identity:
     email: str
     name: str
     email_verified: bool
+
+
+@dataclass(frozen=True)
+class ProviderMetadata:
+    """What the server would otherwise fetch from the provider, pinned at deploy time."""
+
+    issuer: str
+    authorization_endpoint: str
+    jwks: dict[str, Any]
+
+    @classmethod
+    def parse(cls, text: str) -> ProviderMetadata:
+        """JSON ``{"issuer", "authorization_endpoint", "jwks": {"keys": [...]}}``."""
+        try:
+            data = json.loads(text)
+            issuer, endpoint, jwks = data["issuer"], data["authorization_endpoint"], data["jwks"]
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"OIDC metadata is not valid: {exc!r}") from exc
+        if not all(isinstance(v, str) and v.startswith("https://") for v in (issuer, endpoint)):
+            raise ValueError("OIDC metadata: issuer and authorization_endpoint must be https URLs")
+        keys = jwks.get("keys") if isinstance(jwks, dict) else None
+        if not isinstance(keys, list) or not keys:
+            raise ValueError("OIDC metadata: jwks has no keys")
+        for jwk in keys:
+            try:
+                jwt.PyJWK(jwk)
+            except (jwt.PyJWTError, TypeError, KeyError, ValueError) as exc:
+                raise ValueError(f"OIDC metadata: unusable key {jwk.get('kid')!r}") from exc
+        return cls(issuer=issuer, authorization_endpoint=endpoint, jwks={"keys": keys})
 
 
 @dataclass(frozen=True)
@@ -85,6 +121,7 @@ class OIDCClient:
         client_secret: str,
         scopes: str = "openid email profile",
         trust_email: bool = False,
+        metadata: ProviderMetadata | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.issuer = issuer.rstrip("/")
@@ -97,6 +134,17 @@ class OIDCClient:
         self._transport = transport
         self._config: dict[str, Any] | None = None
         self._jwks: dict[str, Any] | None = None
+        # Pinned metadata: no call to the provider, ever; the ID token comes back
+        # through the browser instead of from the token endpoint.
+        self.form_post = metadata is not None
+        if metadata is not None:
+            if metadata.issuer.rstrip("/") != self.issuer:
+                raise ValueError(f"OIDC metadata is for {metadata.issuer}, not the issuer {issuer}")
+            self._config = {
+                "issuer": metadata.issuer,
+                "authorization_endpoint": metadata.authorization_endpoint,
+            }
+            self._jwks = metadata.jwks
 
     def _http(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=self._transport, timeout=10.0)
@@ -134,23 +182,29 @@ class OIDCClient:
         )
 
     async def authorize_url(self, login: LoginState, redirect_uri: str) -> str:
-        challenge = _b64(hashlib.sha256(login.verifier.encode()).digest())
-        query = urlencode(
-            {
+        params = {
+            "client_id": self.client_id,
+            "redirect_uri": redirect_uri,
+            "scope": self.scopes,
+            "state": login.state,
+            "nonce": login.nonce,
+        }
+        if self.form_post:
+            # Only an ID token (no access token), posted, so it stays out of URLs and logs.
+            params |= {"response_type": "id_token", "response_mode": "form_post"}
+        else:
+            challenge = _b64(hashlib.sha256(login.verifier.encode()).digest())
+            params |= {
                 "response_type": "code",
-                "client_id": self.client_id,
-                "redirect_uri": redirect_uri,
-                "scope": self.scopes,
-                "state": login.state,
-                "nonce": login.nonce,
                 "code_challenge": challenge,
                 "code_challenge_method": "S256",
             }
-        )
-        return f"{(await self.config())['authorization_endpoint']}?{query}"
+        return f"{(await self.config())['authorization_endpoint']}?{urlencode(params)}"
 
     async def finish(self, *, code: str, login: LoginState, redirect_uri: str) -> Identity:
         """Exchange the code, verify the ID token, return who signed in."""
+        if self.form_post:
+            raise SignInError("this deployment expects an ID token, not a code")
         token_endpoint = (await self.config())["token_endpoint"]
         try:
             async with self._http() as http:
@@ -173,8 +227,12 @@ class OIDCClient:
         id_token = response.json().get("id_token")
         if not isinstance(id_token, str):
             raise SignInError("the provider returned no ID token")
+        return await self.finish_id_token(id_token=id_token, login=login)
+
+    async def finish_id_token(self, *, id_token: str, login: LoginState) -> Identity:
+        """Verify an ID token (from the token endpoint or posted back), return who signed in."""
         claims = await self._verify(id_token)
-        if claims.get("nonce") != login.nonce:
+        if not secrets.compare_digest(str(claims.get("nonce", "")), login.nonce):
             raise SignInError("the ID token is not for this sign-in")
         email = str(claims.get("email") or claims.get("preferred_username") or "").lower()
         if "@" not in email:
@@ -205,8 +263,13 @@ class OIDCClient:
         return claims
 
     async def _key(self, kid: str | None) -> Any:
-        for refresh in (False, True):  # keys rotate: refetch once on an unknown kid
+        # Keys rotate: refetch once on an unknown kid. Pinned keys are renewed by a deploy.
+        for refresh in (False,) if self.form_post else (False, True):
             for jwk in (await self._keys(refresh=refresh)).get("keys", []):
                 if kid is None or jwk.get("kid") == kid:
                     return jwt.PyJWK(jwk).key
+        if self.form_post:
+            raise SignInError(
+                "the provider's signing key changed; redeploy to pick up the new keys"
+            )
         raise SignInError("the ID token is signed with an unknown key")

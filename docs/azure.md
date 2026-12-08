@@ -64,8 +64,19 @@ only*, platform *Web*, redirect URI `<public address>/auth/callback`. Then
 *Certificates & secrets → New client secret*.
 
 **Auth0.** *Applications → Create application → Regular web applications*.
-Add `<public address>/auth/callback` to *Allowed Callback URLs*. Auth0 sends
+Add `<public address>/auth/callback` to *Allowed Callback URLs*. Under
+*Advanced Settings → Grant Types*, tick *Implicit* (see below). Auth0 sends
 `email_verified`, so leave the email trust off.
+
+**Why the deploy pins the provider (ADR-015).** The apps cannot reach the
+internet, so they cannot call Auth0 or Okta. The deploy fetches the provider's
+metadata and public keys and passes them to the app (`PROOFLINE_OIDC_METADATA`).
+The app then asks for the ID token directly, and the provider posts it back
+through the browser. The provider must allow that: in Auth0 it is the
+*Implicit* grant, in Entra ID *ID tokens* under *Authentication*. The client
+secret is then unused. If the provider rotates its keys, sign-in says to
+redeploy. Set the variable `OIDC_PIN_METADATA` to `false` to use the code flow,
+for example if the network allows the provider.
 
 Deploys run in GitHub Actions, so the values go to the repository (*Settings →
 Secrets and variables → Actions*), where `deploy.yml` passes them to Terraform:
@@ -78,6 +89,7 @@ Secrets and variables → Actions*), where `deploy.yml` passes them to Terraform
 | Variable | `OIDC_PROVIDER_NAME` | `Microsoft` | `Auth0` |
 | Variable | `OIDC_TRUST_EMAIL` | `true` (work accounts have no `email_verified` claim) | leave unset |
 | Variable | `PUBLIC_URL` | only with a custom domain | only with a custom domain |
+| Variable | `OIDC_PIN_METADATA` | leave unset (`true`) | leave unset (`true`) |
 
 For a `terraform apply` from your machine, the same values go in `dev.tfvars`
 (see `dev.tfvars.example`).

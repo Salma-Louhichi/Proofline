@@ -125,6 +125,7 @@ module "apps" {
   oidc_issuer                    = var.oidc_issuer
   oidc_client_id                 = var.oidc_client_id
   oidc_provider_name             = var.oidc_provider_name
+  oidc_metadata                  = var.oidc_metadata
   oidc_trust_email               = var.oidc_trust_email
   tags                           = local.tags
 }
