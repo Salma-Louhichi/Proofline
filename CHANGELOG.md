@@ -52,6 +52,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The deploy starts the PostgreSQL server first if it was stopped between demos;
+  a stopped server made `terraform plan` fail.
 - The review pages use the new sign-in; the API-token sign-in remains for local
   use (`PROOFLINE_TOKEN_SIGN_IN`) and acts for the default organization.
 - `POST /api/runs` with `target` (registered in `targets.yaml`) is limited to

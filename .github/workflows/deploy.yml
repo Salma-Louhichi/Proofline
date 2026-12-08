@@ -34,6 +34,8 @@ env:
   TF_VAR_public_url: ${{ vars.PUBLIC_URL }}
   REGISTRY: ${{ vars.ACR_NAME }}
   TF_DIR: infra/terraform/envs/dev
+  RESOURCE_GROUP: rg-proofline-dev
+  POSTGRES_SERVER: psql-proofline-dev
 
 jobs:
   deploy:
@@ -47,6 +49,16 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Start PostgreSQL if it is stopped
+        # The server is stopped between demos to save credit, but Terraform cannot
+        # read a stopped server's database and the app runs migrations on start.
+        run: |
+          state=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$POSTGRES_SERVER" \
+            --query state -o tsv 2>/dev/null || echo Missing)
+          echo "PostgreSQL is $state"
+          if [ "$state" = "Stopped" ]; then
+            az postgres flexible-server start -g "$RESOURCE_GROUP" -n "$POSTGRES_SERVER"
+          fi
       - name: Build and push images
         # ACR Tasks are not permitted on this subscription, so images are built on the
         # (amd64) runner and pushed with an Entra ID token from the OIDC login.
