@@ -14,7 +14,7 @@ signs in as.
 | Container Apps environment | `cae-proofline-dev-control` | France Central | The only one the subscription allows: API (public HTTPS ingress), worker, ShopLite (internal ingress), runner job; VNet `10.40.0.0/24`, NSG allows only Azure service tags out |
 | Container Apps Job | `caj-proofline-dev-runner` | France Central | One execution per test batch (ADR-012) |
 | Container Registry | `crproofline09f615` | France Central | Basic; images built with `docker build` in CI and pushed with an Entra ID token (ACR Tasks are not permitted) |
-| PostgreSQL Flexible Server | `psql-proofline-dev` | Spain Central | B1ms, PostgreSQL 16; stop it between demos |
+| PostgreSQL Flexible Server | `psql-proofline-dev` | Spain Central | B1ms, PostgreSQL 16; stop it between demos (a deploy starts it again) |
 | Azure OpenAI | `oai-proofline-09f615` | France Central | `gpt-5-mini`, `gpt-4.1-mini`, `text-embedding-3-small` (Global Standard) |
 | Azure AI Search | `srch-proofline-dev-09f615` | France Central | Free tier; RAG index |
 | Key Vault | `kv-proofline-09f615` | France Central | Every secret; RBAC; read by managed identities |
