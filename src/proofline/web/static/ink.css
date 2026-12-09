@@ -550,6 +550,50 @@ html:not(.js) .snippet .copy { display: none; }
 .sample p { color: var(--ink-2); font-size: 14px; max-width: 60ch; }
 .or { margin: 0 0 24px; font-size: 13px; color: var(--ink-3); }
 
+/* -- a run as it happens ---------------------------------------------------- */
+
+.livebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; font-size: 13px; }
+.ring { width: 20px; height: 20px; display: inline-block; }
+.ring svg { width: 20px; height: 20px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 2.5; }
+.ring .track { stroke: var(--rule-strong); }
+.ring .sweep { stroke: var(--pass); stroke-linecap: round; stroke-dasharray: 50.27; stroke-dashoffset: 50.27; }
+.ring.go .sweep { animation: sweep 5s linear forwards; }
+@keyframes sweep { to { stroke-dashoffset: 0; } }
+.notify.on { color: var(--pass); border-color: color-mix(in srgb, var(--pass) 40%, transparent); }
+#run.swapping { opacity: 0.6; transition: opacity 140ms var(--ease); }
+#run.swapped .now { animation: none; }
+
+.now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 32px; margin-bottom: 32px; padding: 24px; border: 1px solid var(--rule); border-radius: 14px; background: var(--sheet); box-shadow: var(--shadow); }
+.now .kicker { margin-bottom: 10px; }
+.now h2 { font-size: 22px; letter-spacing: -0.01em; }
+.now-text p:last-child { margin-top: 10px; color: var(--ink-2); font-size: 15px; line-height: 1.6; }
+.now.running .kicker::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--pass); margin-right: 8px; vertical-align: 1px; animation: beat 1.6s var(--ease) infinite; }
+.now.parked { border-color: color-mix(in srgb, var(--wait) 45%, transparent); }
+.now.parked .kicker { color: var(--wait); }
+.now.failed, .now.stopped, .now.cancelled { border-color: color-mix(in srgb, var(--fail) 40%, transparent); }
+.now.failed .kicker, .now.stopped .kicker { color: var(--fail); }
+@keyframes beat { 50% { opacity: 0.35; transform: scale(0.8); } }
+
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; }
+.timeline li { position: relative; display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: start; padding: 0 0 14px; }
+.timeline li::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: var(--rule); }
+.timeline li:last-child::before { display: none; }
+.timeline li.done::before { background: var(--pass); }
+.timeline .pin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--rule-strong); background: var(--sheet); display: grid; place-items: center; position: relative; z-index: 1; }
+.timeline .pin .icon { width: 12px; height: 12px; stroke-width: 3; }
+.timeline li.done .pin { background: var(--pass); border-color: var(--pass); color: #fff; }
+.timeline li.now .pin { border-color: var(--pass); box-shadow: 0 0 0 4px color-mix(in srgb, var(--pass) 18%, transparent); }
+.timeline li.now .pin::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pass); animation: beat 1.6s var(--ease) infinite; }
+.timeline li.skipped .pin { border-style: dashed; }
+.timeline .what { display: grid; gap: 2px; padding-top: 1px; }
+.timeline strong { font-weight: 500; font-size: 14px; }
+.timeline li.todo strong, .timeline li.skipped strong { color: var(--ink-3); font-weight: 400; }
+.timeline .about { display: none; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.timeline li.now .about { display: block; }
+.timeline .took { font-size: 12px; color: var(--ink-3); padding-top: 3px; }
+.timeline li.now .took { color: var(--pass); }
+
 /* -- motion -------------------------------------------------------------- */
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -590,7 +634,7 @@ html:not(.js) .snippet .copy { display: none; }
   .facts > div + div { border-left: 0; border-top: 1px solid var(--rule); }
   .window-body { padding: 16px; }
   .decision .who-signs { flex-basis: 100%; }
-  .terms, .pair { grid-template-columns: 1fr; }
+  .terms, .pair, .now { grid-template-columns: 1fr; }
   .first-steps { grid-template-columns: 1fr 1fr; }
   .guide-hero h1 { font-size: 30px; }
   .stage-rail { grid-template-columns: repeat(3, 1fr); }

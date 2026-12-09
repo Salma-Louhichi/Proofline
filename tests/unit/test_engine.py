@@ -274,3 +274,28 @@ def test_runs_on_a_backend_without_docker_skip_exploration(registry: TargetRegis
     assert build_run_config(shoplite, aca, RunOptions())["explore"] is False
     assert build_run_config(shoplite, docker, RunOptions())["explore"] is True
     assert build_run_config(shoplite, docker, RunOptions(explore=False))["explore"] is False
+
+
+async def test_a_run_that_never_reached_the_app_stops_with_a_clear_reason(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    """Every test timed out connecting: no reruns, no analysis, a plain message."""
+    sandbox = FakeSandbox(unreachable=True)
+    llm = ScriptedLLM([PLAN, *[author] * 20])
+    run_id = await new_run(repo, registry)
+    run = await make_engine_for(repo, registry, tmp_path, llm, sandbox).drive(run_id)
+    assert run.state == RunState.FAILED
+    assert run.stop_reason is not None
+    assert run.stop_reason.startswith("No test could reach the application at http://shoplite")
+    assert "ConnectTimeout" in run.stop_reason
+    assert not [r for r in sandbox.requests if r.select]  # nothing was rerun
+
+
+def test_a_connect_timeout_is_an_environment_problem() -> None:
+    from proofline.triage.rules import from_message
+
+    verdict = from_message("httpx.ConnectTimeout: timed out")
+    assert verdict is not None
+    assert verdict.kind == "environment"
+    read = from_message("httpx.ReadTimeout: timed out")  # the app answered too slowly
+    assert read is None or read.kind != "environment"

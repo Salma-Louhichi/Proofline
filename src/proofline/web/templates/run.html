@@ -5,10 +5,10 @@
 {% block content %}
 {% set summary = (run.execution or {}).get("summary") or {} %}
 {% set awaiting = run.state == "awaiting_approval" %}
-{% set live = run.state|tone == "live" %}
+{% set busy = run.state|tone == "live" %}
 {% set items = review.bugs|length + (1 if review.test_pr else 0) %}
 {% set decided = review.bugs|rejectattr("status", "equalto", "draft")|list|length + (1 if review.test_pr and review.test_pr.decision else 0) %}
-<div id="run"{% if live %} hx-get="/review/{{ run.id }}" hx-trigger="every 5s" hx-select="#run" hx-target="this" hx-swap="outerHTML"{% endif %}>
+<div id="run" data-run="{{ run.id }}" data-signature="{{ live.signature }}" data-state="{{ run.state }}" data-active="{{ 'true' if not live.finished else 'false' }}" data-started="{{ live.started.isoformat() if live.started else '' }}" data-elapsed="{{ live.elapsed_s|int }}">
 <div class="page-head">
   <div>
     <h1>{{ run.target }} <span class="muted mono run-id">{{ run.id }}</span></h1>
@@ -17,14 +17,37 @@
       <span>{{ run.config.get("model", "") }}</span>
       <span><time datetime="{{ run.created_at.isoformat() }}">{{ run.created_at|when }} UTC</time></span>
       {% if run.stop_reason %}<span>{{ run.stop_reason }}</span>{% endif %}
-      {% if live %}<span class="muted">Updates every 5 seconds</span>{% endif %}
     </p>
+    {% if not live.finished %}
+    <div class="livebar">
+      <span class="ring" title="Checks for news every 5 seconds" aria-hidden="true"><svg viewBox="0 0 20 20"><circle class="track" cx="10" cy="10" r="8"/><circle class="sweep" cx="10" cy="10" r="8"/></svg></span>
+      <span class="muted"><span data-elapsed-label>{{ live.elapsed_s|duration }}</span> so far · <span data-countdown>live</span></span>
+      <button type="button" class="btn ghost sm notify" data-notify aria-pressed="false">{{ icon("bell") }}<span>Notify me when it ends</span></button>
+    </div>
+    {% endif %}
   </div>
   {% if items %}<p class="progress" aria-label="Decisions"><span class="mono num">{{ decided }} of {{ items }}</span> decided</p>{% endif %}
 </div>
 
 {% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
 {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+
+<section class="now {{ 'parked' if live.parked else ('finished ' ~ run.state if live.finished else 'running') }}" aria-live="polite" aria-labelledby="now-title">
+  <div class="now-text">
+    <p class="kicker">{% if live.finished %}Result{% elif live.parked %}Waiting for you{% else %}Happening now{% endif %}</p>
+    <h2 id="now-title">{{ live.headline }}</h2>
+    <p>{{ live.detail }}</p>
+  </div>
+  <ol class="timeline" aria-label="Stages of this run">
+    {% for step in live.steps %}
+    <li class="{{ step.status }}"{% if step.status == "now" %} aria-current="step"{% endif %}>
+      <span class="pin" aria-hidden="true">{% if step.status == "done" %}{{ icon("check") }}{% endif %}</span>
+      <span class="what"><strong>{{ step.label }}</strong><span class="about">{{ step.about }}</span></span>
+      <span class="took mono">{% if step.status == "skipped" %}skipped{% elif step.seconds is not none %}{{ step.seconds|duration }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
 
 <dl class="summary">
   <div><dt>Tests passed</dt><dd>{% if summary %}{{ summary.passed }}<small> / {{ summary.total }}</small>{% else %}<span class="muted">n/a</span>{% endif %}</dd></div>
@@ -85,7 +108,7 @@
 <section class="block" aria-labelledby="bugs">
   <div class="block-head"><h2 id="bugs">Bug reports</h2><span class="count">{{ review.bugs|length }}</span></div>
   {% for bug in review.bugs %}{% set editable = awaiting %}{% include "bug_card.html" %}
-  {% else %}<div class="empty"><strong>No bug reports</strong>{% if live %}Reports appear once failures are triaged.{% else %}No product bug was confirmed in this run.{% endif %}</div>{% endfor %}
+  {% else %}<div class="empty"><strong>No bug reports</strong>{% if busy %}Reports appear once failures are triaged.{% else %}No product bug was confirmed in this run.{% endif %}</div>{% endfor %}
 </section>
 
 {% if review.test_pr %}

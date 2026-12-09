@@ -62,6 +62,12 @@ if TYPE_CHECKING:
     from proofline.storage.repo import Repository
 
 LLMFactory = Callable[[Budget, dict[str, Any]], LLMClient]
+
+
+class TargetUnreachableError(RuntimeError):
+    """Every test failed to reach the application: the run cannot say anything."""
+
+
 # Steps that start sandbox containers or the browser, so need the run's network.
 _SANDBOX_STATES = frozenset(
     {RunState.EXPLORING, RunState.AUTHORING, RunState.EXECUTING, RunState.TRIAGING}
@@ -287,9 +293,12 @@ class Engine:
     async def _fail(self, run_id: str, exc: BaseException) -> None:
         detail = "".join(traceback.format_exception(exc))[-4000:]
         await self.repo.record(run_id, "error", traceback=detail)
-        await self.repo.transition(
-            run_id, RunState.FAILED, reason=f"{type(exc).__name__}: {str(exc)[:500]}"
+        reason = (
+            str(exc)
+            if isinstance(exc, TargetUnreachableError)
+            else (f"{type(exc).__name__}: {exc}")
         )
+        await self.repo.transition(run_id, RunState.FAILED, reason=reason[:500])
 
     async def _step(self, run: Run, state: RunState) -> None:
         steps = {
@@ -676,6 +685,21 @@ class Engine:
                     reruns={},
                 )
             rows = await self.repo.failures(run.id)
+        if execution is not None and execution.summary.passed == 0 and rows:
+            verdicts = [
+                from_message(
+                    f.message, by_node[f.node_id].details if f.node_id in by_node else None
+                )
+                for f in rows
+            ]
+            if all(v is not None and v.kind == "environment" for v in verdicts):
+                # Nothing reached the app: reruns, analysis and repairs would only
+                # repeat the same timeout, for an hour. Say so and stop.
+                raise TargetUnreachableError(
+                    f"No test could reach the application at {self._target(run).url} "
+                    f"({rows[0].message or 'no answer'}). Check the project's base URL "
+                    "and that the application is running."
+                )
         await self._rerun(run, [f for f in rows if f.status == "open" and not f.reruns], by_node)
         rows = await self.repo.failures(run.id)
 

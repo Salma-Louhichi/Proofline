@@ -183,10 +183,11 @@ def _verification(project: Project) -> dict[str, str]:
 
 async def _project_or_404(request: Request, person: Viewer, slug: str) -> Project:
     assert person.org is not None
-    project = await app_of(request).accounts.get_project(person.org.id, slug)
+    app = app_of(request)
+    project = await app.accounts.get_project(person.org.id, slug)
     if project is None:
         raise HTTPException(404, "no such project")
-    return project
+    return await projects.sync_sample(app.accounts, app.registry, project)
 
 
 async def _project_page(
