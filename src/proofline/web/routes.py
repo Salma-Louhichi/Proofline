@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from proofline import __version__, audit, history, tenancy
+from proofline import __version__, audit, billing, history, tenancy
 from proofline.agents.planner import TestPlan
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
 from proofline.projects import sample_target
@@ -172,6 +172,26 @@ async def guide(request: Request) -> Response:
         "start_hidden": request.cookies.get(onboarding.HIDE_COOKIE) == "hidden",
     }
     return templates.TemplateResponse(request, "guide.html", context)
+
+
+@site.post("/billing/stripe/webhook", include_in_schema=False)
+async def stripe_webhook(request: Request) -> Response:
+    """Stripe tells Proofline about checkouts and subscriptions (signed, inbound)."""
+    app = app_of(request)
+    secret = app.settings.stripe_webhook_secret
+    if secret is None:
+        raise HTTPException(404, "billing is not configured")
+    payload = await request.body()
+    if len(payload) > 1_000_000:
+        raise HTTPException(413, "too large")
+    try:
+        event = billing.verify(
+            secret.get_secret_value(), payload, request.headers.get("stripe-signature", "")
+        )
+        done = await billing.handle(app.accounts, app.settings, event)
+    except billing.BillingError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=exc.status)
+    return JSONResponse({"ok": True, "done": done})
 
 
 @site.get("/robots.txt", response_class=PlainTextResponse)

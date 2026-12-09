@@ -69,6 +69,14 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_from: str | None = None  # "Proofline <noreply@example.com>"
     smtp_starttls: bool = True
+    # Stripe billing (billing.py): Payment Links per paid plan, the prices they sell
+    # (to map subscriptions to plans), the customer portal, and the webhook's secret.
+    stripe_link_team: str | None = None
+    stripe_link_business: str | None = None
+    stripe_price_team: str | None = None
+    stripe_price_business: str | None = None
+    stripe_portal_url: str | None = None
+    stripe_webhook_secret: SecretStr | None = None
     # Projects (customer apps) may not point at private or link-local addresses.
     allow_private_targets: bool = False
     worker_lease_s: float = 30.0
@@ -117,6 +125,12 @@ class Settings(BaseSettings):
         "smtp_username",
         "smtp_password",
         "smtp_from",
+        "stripe_link_team",
+        "stripe_link_business",
+        "stripe_price_team",
+        "stripe_price_business",
+        "stripe_portal_url",
+        "stripe_webhook_secret",
         mode="before",
     )
     @classmethod

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from proofline import (
     audit,
+    billing,
     domains,
     importers,
     mailer,
@@ -261,7 +262,7 @@ async def _usage_page(
     return render(
         request, "settings_usage.html", person, status_code=status_code, section="settings",
         tab="usage", org=org, used=await usage.usage(app.repo, org), plans=usage.PLANS,
-        billing=None,
+        billing=billing.links(app.settings, org),
         **extra,
     )  # fmt: skip
 
