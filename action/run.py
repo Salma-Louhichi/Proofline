@@ -1,6 +1,12 @@
-"""Proofline GitHub Action: start a run, wait, comment a summary on the pull request.
+"""Proofline GitHub Action: start a run, wait, report back to the pull request.
 
-Standard library only, so the action needs no setup step.
+- The job's result is the check: it fails on drafted bug reports (``fail-on: bugs``,
+  the default), only on a run that failed (``errors``), or never (``never``).
+- One comment per pull request, updated on every push instead of piling up.
+- A job summary on the workflow run page.
+
+Standard library only, so the action needs no setup step. Proofline is only ever
+called inbound, so this works even when Proofline itself has no internet egress.
 """
 
 from __future__ import annotations
@@ -23,111 +29,166 @@ PARKED_OR_DONE = {
     "cancelled",
     "stopped",
 }
+BROKEN = {"failed", "stopped", "cancelled"}
+MARKER = "<!-- proofline-run -->"
 
 
-def api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-    url = os.environ["PROOFLINE_API_URL"].rstrip("/") + path
+def env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def base() -> str:
+    url = env("PROOFLINE_API_URL").rstrip("/")
     if not url.startswith(("https://", "http://")):
         raise SystemExit("api-url must be an http(s) URL")
-    data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(  # noqa: S310 (scheme checked above)
+    return url
+
+
+def _send(url: str, method: str, token: str, body: Any = None, accept: str = "") -> Any:
+    request = urllib.request.Request(  # noqa: S310 (schemes checked by the callers)
         url,
-        data=data,
+        data=json.dumps(body).encode() if body is not None else None,
         method=method,
         headers={
-            "Authorization": f"Bearer {os.environ['PROOFLINE_API_TOKEN']}",
+            "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
+            **({"Accept": accept} if accept else {}),
         },
     )
     with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
         raw = response.read()
-        ctype = response.headers.get("content-type", "")
-        return json.loads(raw) if "json" in ctype else raw.decode()
+        kind = response.headers.get("content-type", "")
+        return json.loads(raw) if raw and "json" in kind else raw.decode()
 
 
-def comment(text: str) -> None:
-    repo, pr = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("PR_NUMBER")
-    if not repo or not pr:
-        print(text)
+def api(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    token = env("PROOFLINE_API_KEY") or env("PROOFLINE_API_TOKEN")
+    if not token:
+        raise SystemExit("give api-key (a pl_ key from Settings → API keys)")
+    return _send(base() + path, method, token, body)
+
+
+def github(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    root = env("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+    if not root.startswith(("https://", "http://")):
+        raise SystemExit("GITHUB_API_URL must be an http(s) URL")
+    return _send(root + path, method, env("GITHUB_TOKEN"), body, "application/vnd.github+json")
+
+
+def upsert_comment(text: str) -> None:
+    """One Proofline comment per pull request, edited on each push."""
+    repo, pr = env("GITHUB_REPOSITORY"), env("PR_NUMBER")
+    if not repo or not pr or not env("GITHUB_TOKEN"):
         return
-    request = urllib.request.Request(
-        f"https://api.github.com/repos/{repo}/issues/{pr}/comments",
-        data=json.dumps({"body": text}).encode(),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
-            "Accept": "application/vnd.github+json",
-        },
-    )
-    urllib.request.urlopen(request, timeout=30).close()  # noqa: S310
+    body = f"{MARKER}\n{text}"
+    try:
+        existing = github("GET", f"/repos/{repo}/issues/{pr}/comments?per_page=100") or []
+        mine = next((c for c in existing if MARKER in (c.get("body") or "")), None)
+        if mine:
+            github("PATCH", f"/repos/{repo}/issues/comments/{mine['id']}", {"body": body})
+        else:
+            github("POST", f"/repos/{repo}/issues/{pr}/comments", {"body": body})
+    except urllib.error.HTTPError as exc:  # a missing permission must not hide the result
+        print(f"::warning::could not comment on the pull request ({exc.code})")
 
 
 def output(name: str, value: str) -> None:
-    path = os.environ.get("GITHUB_OUTPUT")
+    path = env("GITHUB_OUTPUT")
     if path:
         with open(path, "a", encoding="utf-8") as fh:  # noqa: PTH123
             fh.write(f"{name}={value}\n")
 
 
-def summary(run: dict[str, Any], review: dict[str, Any] | None) -> str:
-    base = os.environ["PROOFLINE_API_URL"].rstrip("/")
+def step_summary(text: str) -> None:
+    path = env("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:  # noqa: PTH123
+            fh.write(text + "\n")
+
+
+def verdict(run: dict[str, Any], review: dict[str, Any] | None) -> tuple[bool, str]:
+    """(passed, one line) for the check."""
+    bugs = len((review or {}).get("bugs", []))
+    humans = len((review or {}).get("needs_human", []))
+    mode = env("PROOFLINE_FAIL_ON", "bugs")
+    if run["state"] in BROKEN:
+        why = run.get("stop_reason") or run["state"]
+        return mode == "never", f"The run did not finish: {why}"
+    if run["state"] not in PARKED_OR_DONE:
+        return True, "Still running after the time limit; see the review page"
+    if bugs or humans:
+        line = f"{bugs} bug report(s) and {humans} failure(s) wait for a human decision"
+        return mode != "bugs", line
+    return True, "No product bug found"
+
+
+def summary(run: dict[str, Any], review: dict[str, Any] | None, line: str, ok: bool) -> str:
     s = run.get("summary") or {}
+    icon = "✅" if ok else "❌"
     lines = [
-        f"### Proofline run `{run['id']}`: **{run['state']}**",
+        f"### {icon} Proofline: {line}",
         "",
-        f"- Target `{run['target']}` · cost ${run['cost_usd']:.3f}",
+        f"Run `{run['id']}` on `{run['target']}` · **{run['state']}** · "
+        f"cost ${float(run.get('cost_usd') or 0):.3f}",
     ]
     if s:
         lines.append(
             f"- Tests: {s.get('passed', 0)} passed, {s.get('failed', 0)} failed, "
             f"{s.get('errors', 0)} errors"
         )
-    if review:
-        bugs = review.get("bugs", [])
-        if bugs:
-            lines += ["", f"**{len(bugs)} bug report(s) waiting for approval:**"]
-            lines += [
-                f"- {b['title']} ({b['severity']}, {b.get('criterion_id') or '?'})" for b in bugs
-            ]
-        if review.get("needs_human"):
-            lines.append(f"- {len(review['needs_human'])} failure(s) need a human verdict")
+    bugs = (review or {}).get("bugs", [])
+    if bugs:
+        lines += ["", "| Bug report | Severity | Requirement |", "| --- | --- | --- |"]
+        lines += [
+            f"| {b['title']} | {b['severity']} | {b.get('criterion_id') or '?'} |" for b in bugs
+        ]
+    if (review or {}).get("needs_human"):
+        lines.append(f"- {len(review['needs_human'])} failure(s) need a human verdict")  # type: ignore[index]
     lines += [
         "",
-        f"[Review and approve]({base}/review/{run['id']}) · "
-        f"[Report]({base}/api/runs/{run['id']}/report)",
+        f"[Review and approve]({base()}/review/{run['id']}) · "
+        f"[Download everything]({base()}/review/{run['id']}/download/run.zip)",
         "",
-        "_Nothing is filed until a human approves it._",
+        "_Each bug report carries the recorded request and response. Nothing is filed "
+        "until a person approves it._",
     ]
     return "\n".join(lines)
 
 
 def main() -> int:
-    created = api(
-        "POST",
-        "/api/runs",
-        {
-            "target": os.environ["PROOFLINE_TARGET"],
-            "max_usd": float(os.environ.get("PROOFLINE_MAX_USD", "1.5")),
-        },
-    )
+    body: dict[str, Any] = {}
+    if env("PROOFLINE_PROJECT"):
+        body["project"] = env("PROOFLINE_PROJECT")
+    elif env("PROOFLINE_TARGET"):
+        body["target"] = env("PROOFLINE_TARGET")
+    else:
+        raise SystemExit("give project (its slug, from the project's page)")
+    if env("PROOFLINE_MAX_USD"):
+        body["max_usd"] = float(env("PROOFLINE_MAX_USD"))
+    created = api("POST", "/api/runs", body)
     run_id = created["id"]
-    print(f"Proofline run {run_id} queued")
+    print(f"Proofline run {run_id} queued: {base()}/review/{run_id}")
     output("run-id", run_id)
-    deadline = time.monotonic() + 60 * float(os.environ.get("PROOFLINE_TIMEOUT_MINUTES", "40"))
+    deadline = time.monotonic() + 60 * float(env("PROOFLINE_TIMEOUT_MINUTES", "40"))
+    poll = float(env("PROOFLINE_POLL_SECONDS", "15"))
     run = created
     while time.monotonic() < deadline:
         run = api("GET", f"/api/runs/{run_id}")
         if run["state"] in PARKED_OR_DONE:
             break
-        time.sleep(15)
+        time.sleep(poll)
     review = None
     if run["state"] in {"awaiting_approval", "plan_review"}:
         review = api("GET", f"/api/runs/{run_id}/review")
+    ok, line = verdict(run, review)
+    text = summary(run, review, line, ok)
     output("state", run["state"])
     output("bug-reports", str(len((review or {}).get("bugs", []))))
-    comment(summary(run, review))
-    print(f"Proofline run {run_id}: {run['state']}")
-    return 1 if run["state"] in {"failed", "stopped"} else 0
+    output("passed", "true" if ok else "false")
+    step_summary(text)
+    upsert_comment(text)
+    print(text)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

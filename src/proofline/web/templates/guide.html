@@ -194,15 +194,23 @@ stories:
     <div class="card feature">
       <span class="feature-icon" aria-hidden="true">{{ icon("file-code") }}</span>
       <h3>Run on every deploy</h3>
-      <p>Create a key in <a href="/settings/api-keys">Settings → API keys</a> and store it as a secret in your CI. After each deploy to staging, your pipeline starts a run:</p>
+      <p>Create a key in <a href="/settings/api-keys">Settings → API keys</a>, save it as the secret <code>PROOFLINE_KEY</code>, and add this workflow. Each pull request gets a check and one comment, kept up to date, with the bug reports to approve.</p>
       <div class="snippet titled">
-        <div class="snippet-bar"><span class="mono">shell</span><button type="button" class="btn ghost sm" data-copy="ex-ci">{{ icon("copy") }}<span>Copy</span></button></div>
-<pre id="ex-ci">curl -X POST {{ base_url }}/api/runs \
-  -H "Authorization: Bearer $PROOFLINE_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"project": "your-project-slug"}'</pre>
+        <div class="snippet-bar"><span class="mono">.github/workflows/proofline.yml</span><button type="button" class="btn ghost sm" data-copy="ex-ci">{{ icon("copy") }}<span>Copy</span></button></div>
+<pre id="ex-ci">on: pull_request
+permissions:
+  pull-requests: write
+jobs:
+  proofline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Salma-Louhichi/Proofline/action@main
+        with:
+          api-url: {{ base_url }}
+          api-key: ${{ '{{' }} secrets.PROOFLINE_KEY {{ '}}' }}
+          project: your-project-slug</pre>
       </div>
-      <p class="hint">The answer contains the run id; <code>GET /api/runs/&lt;id&gt;</code> tells your pipeline when it is done.</p>
+      <p class="hint">The check fails while bug reports wait for a decision; set <code>fail-on: errors</code> to fail only when a run breaks. Any other CI can call <code>POST /api/runs</code> with the key.</p>
     </div>
   </div>
 </section>

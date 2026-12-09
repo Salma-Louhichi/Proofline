@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The GitHub Action reports back: it starts a run for a project with an API
+  key, fails the check while bug reports wait for a decision (`fail-on`),
+  keeps one comment per pull request up to date, and writes a job summary.
+  Proofline is only called inbound, so it works without internet egress.
 - Test access per project: a test account (signed in once per batch through
   the login endpoint) or a fixed header, stored encrypted and bound to the
   organization. Tests use the new `auth_api` fixture instead of guessing how

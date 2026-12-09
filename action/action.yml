@@ -1,30 +1,43 @@
 name: Proofline
 description: >-
-  Run Proofline's QA agents against a test environment from a pull request and
-  comment a summary with links to the human review page.
+  Run Proofline's QA agents against your staging or preview environment on a
+  pull request or after a deploy, then report back: the job's result is the
+  check, one comment on the pull request is kept up to date, and a summary is
+  written on the workflow run.
 author: Salma Louhichi
 branding:
   icon: check-circle
   color: green
 inputs:
   api-url:
-    description: Base URL of a Proofline API (e.g. https://proofline.<environment>.<region>.azurecontainerapps.io)
+    description: Your Proofline address, e.g. https://proofline.example.com
     required: true
-  api-token:
-    description: Proofline API token (store it as a secret, or fetch it from Key Vault in a previous step)
-    required: true
-  target:
-    description: Registered target name to test (the preview environment of this PR)
-    required: true
+  api-key:
+    description: An API key from Settings → API keys (pl_…). Store it as a secret.
+    required: false
+  project:
+    description: The project's slug, from its page in Proofline
+    required: false
+  fail-on:
+    description: >-
+      When the check fails. bugs (default): drafted bug reports or failures that
+      need a human. errors: only when the run itself failed. never.
+    default: bugs
   max-usd:
-    description: Dollar cap for this run
-    default: "1.50"
+    description: Dollar cap for this run (empty: the deployment's default)
+    default: ""
   timeout-minutes:
     description: Stop waiting after this many minutes (the run itself continues)
     default: "40"
   github-token:
     description: Token used to comment on the pull request
     default: ${{ github.token }}
+  api-token:
+    description: Deprecated, use api-key (the deployment's shared token)
+    required: false
+  target:
+    description: Deprecated, use project (a registered target name)
+    required: false
 outputs:
   run-id:
     description: The Proofline run id
@@ -35,6 +48,9 @@ outputs:
   bug-reports:
     description: Number of drafted bug reports waiting for approval
     value: ${{ steps.run.outputs.bug-reports }}
+  passed:
+    description: '"true" when the check passed under the fail-on rule'
+    value: ${{ steps.run.outputs.passed }}
 runs:
   using: composite
   steps:
@@ -42,8 +58,11 @@ runs:
       shell: bash
       env:
         PROOFLINE_API_URL: ${{ inputs.api-url }}
+        PROOFLINE_API_KEY: ${{ inputs.api-key }}
         PROOFLINE_API_TOKEN: ${{ inputs.api-token }}
+        PROOFLINE_PROJECT: ${{ inputs.project }}
         PROOFLINE_TARGET: ${{ inputs.target }}
+        PROOFLINE_FAIL_ON: ${{ inputs.fail-on }}
         PROOFLINE_MAX_USD: ${{ inputs.max-usd }}
         PROOFLINE_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
