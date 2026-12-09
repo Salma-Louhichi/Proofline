@@ -41,7 +41,7 @@ from proofline.llm.budget import Budget, BudgetExceededError, BudgetLimits
 from proofline.llm.client import LLMClient
 from proofline.llm.pricing import PriceTable
 from proofline.llm.types import Usage
-from proofline.mcp_client import ServerSource, call_tool, mcp_tools, stdio_server
+from proofline.mcp_client import ServerSource, ToolCallError, call_tool, mcp_tools, stdio_server
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
 from proofline.projects import open_access
 from proofline.rag.chunks import Chunk, build_chunks, corpus_key
@@ -50,6 +50,7 @@ from proofline.rag.store import JsonFileStore
 from proofline.report import ReportData, case_id_of, failures, render
 from proofline.runner.models import CaseResult, Outcome, SandboxResult, is_safe_node
 from proofline.runner.network import RunNetworks, network_name
+from proofline.sealing import unseal
 from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
 from proofline.storage.models import Project, utcnow
 from proofline.telemetry import tracer
@@ -93,7 +94,9 @@ class ToolServers(Protocol):
 
     def browser(self, *, run: Run, target: Target) -> ServerSource: ...
 
-    def tracker(self, *, run: Run, target: Target, output: Path) -> ServerSource: ...
+    def tracker(
+        self, *, run: Run, target: Target, output: Path, token: str | None = None
+    ) -> ServerSource: ...
 
 
 def browser_command(
@@ -153,14 +156,19 @@ class StdioToolServers:
     # PROOFLINE_EMBEDDING_BASE_URL / _API_KEY / _MODEL for query embeddings in specs-mcp
     embedding: dict[str, str] | None = None
 
-    def tracker(self, *, run: Run, target: Target, output: Path) -> ServerSource:
-        """The only process that gets the GitHub token (PROOFLINE_TRACKER_* variables)."""
+    def tracker(
+        self, *, run: Run, target: Target, output: Path, token: str | None = None
+    ) -> ServerSource:
+        """The only process that gets tracker tokens (PROOFLINE_TRACKER_* variables)."""
         if not self.approval_public_key:
             raise RuntimeError("PROOFLINE_APPROVAL_PUBLIC_KEY is not configured")
         output.mkdir(parents=True, exist_ok=True)
+        project = "target" in run.config  # a customer's project, not a registered target
         return stdio_server(
             "proofline.mcp_servers.tracker",
             {
+                **({"PROOFLINE_TRACKER_SCOPE": "project"} if project else {}),
+                **({"PROOFLINE_TRACKER_TOKEN": token} if token else {}),
                 "PROOFLINE_MCP_RUN_ID": run.id,
                 "PROOFLINE_MCP_OUTPUT": str(output),
                 "PROOFLINE_TRACKER_PUBLIC_KEY": self.approval_public_key,
@@ -389,6 +397,16 @@ class Engine:
         stories = StorySet.load(Path(run.config["stories"]))
         openapi = condense_openapi(load_openapi(Path(run.config["openapi"])))
         return _Inputs(stories, openapi)
+
+    async def _tracker_token(self, run: Run) -> str | None:
+        """The project's tracker token, opened only to hand to tracker-mcp."""
+        if run.project_id is None or self.settings is None or "target" not in run.config:
+            return None
+        async with self.repo.session() as s:
+            project = await s.get(Project, run.project_id)
+        if project is None or not project.tracker_sealed:
+            return None
+        return unseal(self.settings, project.tracker_sealed, org_id=project.org_id)
 
     async def _access(self, run: Run) -> str | None:
         """The project's test credentials, opened only to hand to the executor."""
@@ -1040,7 +1058,10 @@ class Engine:
             if a.decision == "approve" and a.token
         }
         tracker = self.servers.tracker(
-            run=run, target=self._target(run), output=self.run_dir(run) / "published"
+            run=run,
+            target=self._target(run),
+            output=self.run_dir(run) / "published",
+            token=await self._tracker_token(run),
         )
         published = 0
         for bug in await self.repo.bug_reports(run.id):
@@ -1050,16 +1071,28 @@ class Engine:
             approval = approved.get(("issue", str(bug.id)))
             if bug.status != "approved" or approval is None:
                 continue
-            url = await call_tool(
-                tracker,
-                "draft_issue",
-                {
-                    "item_id": str(bug.id),
-                    "title": bug.title,
-                    "body": bug.body,
-                    "approval_token": approval.token,
-                },
-            )
+            try:
+                url = await call_tool(
+                    tracker,
+                    "draft_issue",
+                    {
+                        "item_id": str(bug.id),
+                        "title": bug.title,
+                        "body": bug.body,
+                        "approval_token": approval.token,
+                    },
+                )
+            except (MCPError, ToolCallError, OSError, ExceptionGroup) as exc:
+                if _tampered(exc):
+                    raise  # content changed after approval: stop, never file
+                # The tracker could not be reached or said no (no egress, a revoked
+                # token). The approval stands; the report says why it is not filed.
+                reason = f"{exc}"[:300]
+                await self.repo.update_bug_report(
+                    bug.id, attachments={**bug.attachments, "publish_error": reason}
+                )
+                await self.repo.record(run.id, "publish_failed", bug=bug.id, error=reason)
+                continue
             await self.repo.update_bug_report(bug.id, status="filed", issue_url=url)
             published += 1
         events = await self.repo.events(run.id)
@@ -1067,24 +1100,35 @@ class Engine:
         pr_approval = approved.get(("test_pr", "suite"))
         if pr_approval is not None and not pr_done:
             files = await self.repo.test_files(run.id)
-            url = await call_tool(
-                tracker,
-                "open_test_pr",
-                {
-                    "item_id": "suite",
-                    "title": f"test: Proofline suite for {run.target} ({run.id})",
-                    "body": _pr_body(run, files),
-                    "files": files,
-                    "approval_token": pr_approval.token,
-                },
-            )
-            await self.repo.record(run.id, "test_pr_opened", url=url)
-            pr_done = True
+            try:
+                url = await call_tool(
+                    tracker,
+                    "open_test_pr",
+                    {
+                        "item_id": "suite",
+                        "title": f"test: Proofline suite for {run.target} ({run.id})",
+                        "body": _pr_body(run, files),
+                        "files": files,
+                        "approval_token": pr_approval.token,
+                    },
+                )
+            except (MCPError, ToolCallError, OSError, ExceptionGroup) as exc:
+                if _tampered(exc):
+                    raise
+                await self.repo.record(run.id, "publish_failed", item="suite", error=f"{exc}"[:300])
+            else:
+                await self.repo.record(run.id, "test_pr_opened", url=url)
+                pr_done = True
         if pr_done:
             published += 1
         await self.repo.transition(
             run.id, RunState.PUBLISHED if published else RunState.CLOSED, published=published
         )
+
+
+def _tampered(exc: BaseException) -> bool:
+    """tracker-mcp refused the signed approval: an integrity failure, not an outage."""
+    return "refused:" in str(exc)
 
 
 def _pr_body(run: Run, files: dict[str, str]) -> str:

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 from proofline.guardrails import PolicyViolation
 
@@ -27,10 +27,26 @@ class UnknownTargetError(PolicyViolation):
 class TrackerConfig(BaseModel):
     """Where approved bug reports and test pull requests go."""
 
-    kind: Literal["local", "github"] = "local"
-    repo: str | None = Field(default=None, pattern=r"^[\w.-]+/[\w.-]+$")
+    kind: Literal["local", "github", "jira", "linear"] = "local"
+    repo: str | None = Field(default=None, pattern=r"^[\w.-]+/[\w.-]+$")  # github
     tests_path: str = "tests/proofline"
     labels: list[str] = Field(default_factory=lambda: ["proofline", "bug"])
+    site: str | None = Field(default=None, pattern=r"^https://[\w.-]+(:\d+)?$")  # jira
+    project_key: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{0,19}$")  # jira
+    email: str | None = Field(default=None, max_length=254)  # jira: the token's owner
+    team_id: str | None = Field(default=None, max_length=64)  # linear
+
+    @model_validator(mode="after")
+    def _complete(self) -> TrackerConfig:
+        missing = {
+            "github": ("repo",),
+            "jira": ("site", "project_key", "email"),
+            "linear": ("team_id",),
+        }.get(self.kind, ())
+        absent = [name for name in missing if not getattr(self, name)]
+        if absent:
+            raise ValueError(f"{self.kind} needs {', '.join(absent)}")
+        return self
 
 
 class Target(BaseModel):

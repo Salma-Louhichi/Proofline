@@ -108,7 +108,7 @@ they depend on.
 - [ ] Setup wizard: from spec to first run in about 10 minutes, including stories imported from other tools
 - [x] **QA 9** CI status: the GitHub Action starts a run on a pull request or deploy, reports a check and comments
 - [x] Stories imported from Jira, Linear and GitHub Issues (their exports; criteria found by code, reviewed before saving)
-- [ ] Approved bugs filed in Jira, Linear or GitHub, per project
+- [x] Approved bugs filed in Jira, Linear or GitHub, per project
 - [ ] Slack or Teams messages: a run finished, reports waiting for review
 
 ### Phase 3: worth paying for every month

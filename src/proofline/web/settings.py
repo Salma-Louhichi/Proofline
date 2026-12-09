@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from proofline import domains, importers, mailer, projects
 from proofline.guardrails import PolicyViolation
+from proofline.guardrails.targets import TrackerConfig
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions
 from proofline.sealing import SealingError
@@ -484,6 +485,45 @@ async def project_access(
         else "Test access saved, encrypted. Every new run's tests use it through auth_api."
     )
     return await _project_page(request, person, updated, message=message)
+
+
+@router.post("/projects/{slug}/tracker", response_class=HTMLResponse)
+async def project_tracker(
+    request: Request,
+    slug: str,
+    kind: Annotated[str, Form(max_length=10)],
+    repo: Annotated[str, Form(max_length=140)] = "",
+    site: Annotated[str, Form(max_length=200)] = "",
+    project_key: Annotated[str, Form(max_length=20)] = "",
+    email: Annotated[str, Form(max_length=254)] = "",
+    team_id: Annotated[str, Form(max_length=64)] = "",
+    token: Annotated[str, Form(max_length=4000)] = "",
+) -> Response:
+    """Where this project's approved bugs are filed. The token is stored sealed."""
+    person = await require(request, "manage", post=True)
+    project = await _project_or_404(request, person, slug)
+    app = app_of(request)
+    values = {"kind": kind, "repo": repo.strip() or None, "site": site.strip().rstrip("/") or None,
+              "project_key": project_key.strip().upper() or None,
+              "email": email.strip() or None, "team_id": team_id.strip() or None}  # fmt: skip
+    try:
+        config = TrackerConfig.model_validate(values)
+        await projects.set_tracker(app.accounts, app.settings, project, config, token.strip())
+    except ValidationError as exc:
+        reason = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
+        return await _project_page(request, person, project, 400, error=f"Tracker: {reason}.")
+    except (projects.ProjectError, SealingError) as exc:
+        return await _project_page(request, person, project, 400, error=str(exc))
+    updated = await _project_or_404(request, person, slug)
+    where = {
+        "local": "kept in Proofline",
+        "github": f"filed in GitHub ({repo.strip()})",
+        "jira": f"filed in Jira ({values['project_key']})",
+        "linear": "filed in Linear",
+    }
+    return await _project_page(
+        request, person, updated, message=f"Approved bugs are now {where[config.kind]}."
+    )
 
 
 @router.post("/projects/{slug}/delete")
