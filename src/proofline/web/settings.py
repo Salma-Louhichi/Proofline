@@ -11,7 +11,16 @@ from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
-from proofline import domains, importers, mailer, notify, projects, scheduling
+from proofline import (
+    domains,
+    importers,
+    mailer,
+    notify,
+    projects,
+    scheduling,
+    tenancy,
+    usage,
+)
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import TrackerConfig
 from proofline.llm.pricing import UnknownModelPriceError
@@ -159,6 +168,54 @@ async def revoke_invitation(request: Request, invitation_id: int) -> Response:
     assert person.org is not None
     await app_of(request).accounts.revoke_invitation(person.org.id, invitation_id)
     return await _members_page(request, person, message="Invitation withdrawn.")
+
+
+# -- usage and plan --------------------------------------------------------------------
+
+
+async def _usage_page(
+    request: Request, person: Viewer, status_code: int = 200, **extra: Any
+) -> Response:
+    assert person.org is not None
+    app = app_of(request)
+    org = await app.accounts.get_org(person.org.id)
+    assert org is not None
+    return render(
+        request, "settings_usage.html", person, status_code=status_code, section="settings",
+        tab="usage", org=org, used=await usage.usage(app.repo, org), plans=usage.PLANS,
+        billing=None,
+        **extra,
+    )  # fmt: skip
+
+
+@router.get("/usage", response_class=HTMLResponse)
+async def usage_page(request: Request) -> Response:
+    return await _usage_page(request, await require(request, "manage"))
+
+
+@router.post("/usage/cap", response_class=HTMLResponse)
+async def set_cap(request: Request, cap: Annotated[str, Form(max_length=12)] = "") -> Response:
+    """An owner's monthly model budget, below the plan's."""
+    person = await require(request, "manage", post=True)
+    assert person.org is not None
+    app = app_of(request)
+    value: float | None = None
+    if cap.strip():
+        try:
+            value = round(float(cap), 2)
+        except ValueError:
+            return await _usage_page(
+                request, person, 400, error="Give the cap in dollars, e.g. 25."
+            )
+        if value < 0:
+            return await _usage_page(request, person, 400, error="The cap cannot be negative.")
+    await app.accounts.set_usd_cap(person.org.id, value)
+    message = (
+        "Cap removed: the plan's budget applies."
+        if value is None
+        else (f"Monthly model budget capped at ${value:.2f}.")
+    )
+    return await _usage_page(request, person, message=message)
 
 
 # -- notifications ------------------------------------------------------------------
@@ -375,6 +432,22 @@ def _new_form(request: Request, person: Viewer, status_code: int = 200, **extra:
     )
 
 
+async def _check_project_quota(request: Request, person: Viewer) -> None:
+    """The plan's number of projects; the sample project does not count."""
+    assert person.org is not None
+    accounts = app_of(request).accounts
+    org = await accounts.get_org(person.org.id)
+    if org is None or org.id == tenancy.DEFAULT_ORG:
+        return
+    plan = usage.plan_of(org)
+    own = [p for p in await accounts.projects(org.id) if not projects.is_sample(p)]
+    if len(own) >= plan.projects:
+        raise projects.ProjectError(
+            f"The {plan.name} plan includes {plan.projects} project"
+            f"{'' if plan.projects == 1 else 's'}. Upgrade in Settings → Usage to add more."
+        )
+
+
 @router.get("/projects/new", response_class=HTMLResponse)
 async def new_project(request: Request) -> Response:
     return _new_form(request, await require(request, "manage"), value={"test_env": False})
@@ -396,6 +469,7 @@ async def create_project(
     value = {"name": name, "base_url": base_url, "test_env": test_env,
              "stories_text": stories_text or "", "openapi_text": openapi_text or ""}  # fmt: skip
     try:
+        await _check_project_quota(request, person)
         if not name.strip():
             raise projects.ProjectError("Give the project a name.")
         url = projects.check_base_url(base_url)

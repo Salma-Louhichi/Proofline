@@ -72,6 +72,12 @@ class Organization(Base):
     # Slack or Teams incoming webhook (notify.py), the address sealed.
     notify_kind: Mapped[str | None] = mapped_column(String(10), default=None)
     notify_sealed: Mapped[str | None] = mapped_column(Text, default=None)
+    # The plan (usage.PLANS) and its Stripe subscription; an owner's lower budget cap.
+    plan: Mapped[str] = mapped_column(String(16), default="free")
+    plan_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    usd_cap: Mapped[float | None] = mapped_column(Float, default=None)
+    stripe_customer: Mapped[str | None] = mapped_column(String(64), default=None)
+    stripe_subscription: Mapped[str | None] = mapped_column(String(64), default=None)
 
 
 class User(Base):

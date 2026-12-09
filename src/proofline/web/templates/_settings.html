@@ -14,6 +14,7 @@
   <a href="/settings/members"{% if tab == "members" %} aria-current="page"{% endif %}>Members</a>
   <a href="/settings/api-keys"{% if tab == "keys" %} aria-current="page"{% endif %}>API keys</a>
   <a href="/settings/notifications"{% if tab == "notifications" %} aria-current="page"{% endif %}>Notifications</a>
+  <a href="/settings/usage"{% if tab == "usage" %} aria-current="page"{% endif %}>Usage</a>
   {% endif %}
 </nav>
 {% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
