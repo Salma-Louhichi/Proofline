@@ -275,3 +275,49 @@ async def test_duplicate_failures_are_merged_into_one_report(
     assert "test_tc004_y" in reports[0].body
     assert [d["duplicate_of"] for d in drafts] == [None, 1]
     assert "duplicate_merged" in [e.kind for e in await repo.events(run_id)]
+
+
+def _call(path: str, status: int, **more: Any) -> dict[str, Any]:
+    return {"method": "POST", "url": f"http://shoplite:8000{path}", "path": path,
+            "status": status, **more}  # fmt: skip
+
+
+async def test_a_test_that_guessed_an_endpoint_never_becomes_a_bug_report(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    sandbox = FakeSandbox(
+        failing={"test_tc001_x"}, http={"test_tc001_x": [_call("/api/token", 404)]}
+    )
+    run_id, run = await drive(repo, registry, tmp_path, sandbox, [API_ONLY, *[author] * 20])
+    [failure] = await repo.failures(run_id)
+    assert failure.verdict == "test_bug"
+    assert failure.decided_by == "rules"
+    assert "POST /api/token, which is not in the API description" in (failure.summary or "")
+    assert await repo.bug_reports(run_id) == []
+    assert "triage" not in run.cost_by_agent  # no model was asked
+
+
+async def test_a_bug_that_does_not_reproduce_alone_goes_to_a_human(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    flaky = _call("/api/cart/items", 500, method="GET", replay_status=200)
+    sandbox = FakeSandbox(failing={"test_tc001_x"}, http={"test_tc001_x": [flaky]})
+    run_id, _ = await drive(repo, registry, tmp_path, sandbox, [API_ONLY, *[author] * 20])
+    [failure] = await repo.failures(run_id)
+    assert failure.status == "needs_human"
+    assert "answered 200, not 500" in (failure.summary or "")
+    assert await repo.bug_reports(run_id) == []
+
+
+async def test_every_bug_report_ends_with_the_recorded_evidence(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    real = _call("/api/cart/items", 500, method="GET", replay_status=500,
+                 response_body='{"detail": "boom"}')  # fmt: skip
+    sandbox = FakeSandbox(failing={"test_tc001_x"}, http={"test_tc001_x": [real]})
+    run_id, _ = await drive(repo, registry, tmp_path, sandbox, [API_ONLY, *[author] * 20])
+    [bug] = await repo.bug_reports(run_id)
+    assert "## Evidence (recorded by Proofline)" in bug.body
+    assert "`GET http://shoplite:8000/api/cart/items`" in bug.body
+    assert "Replayed once outside the test: 500 (same answer)" in bug.body
+    assert '{"detail": "boom"}' in bug.body

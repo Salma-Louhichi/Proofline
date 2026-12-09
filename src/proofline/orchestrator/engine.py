@@ -52,6 +52,7 @@ from proofline.runner.network import RunNetworks, network_name
 from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
 from proofline.storage.models import Project, utcnow
 from proofline.telemetry import tracer
+from proofline.triage import contract, evidence
 from proofline.triage.rules import RERUNS, from_message, from_reruns
 
 if TYPE_CHECKING:
@@ -369,6 +370,11 @@ class Engine:
         stories = StorySet.load(Path(run.config["stories"]))
         openapi = condense_openapi(load_openapi(Path(run.config["openapi"])))
         return _Inputs(stories, openapi)
+
+    def _contract(self, run: Run) -> dict[str, Any]:
+        """The full OpenAPI document (not the condensed one the agents read)."""
+        loaded: dict[str, Any] = load_openapi(Path(run.config["openapi"]))
+        return loaded
 
     def _budget(self, run: Run) -> Budget:
         cfg = run.config
@@ -709,9 +715,12 @@ class Engine:
                 continue
             found = by_node.get(failure.node_id)
             outcomes = [Outcome(o) for o in failure.reruns.get("outcomes", [])]
-            rule = from_reruns(outcomes) or from_message(
-                failure.message, found.details if found else None
-            )
+            rule = (
+                from_reruns(outcomes)
+                or from_message(failure.message, found.details if found else None)
+                or (contract.check(found, self._contract(run), self._target(run).url)
+                    if found else None)
+            )  # fmt: skip
             if rule is not None:
                 await self.repo.update_failure(
                     failure.id,
@@ -728,9 +737,17 @@ class Engine:
 
         for failure in await self.repo.failures(run.id):
             if failure.verdict == "product_bug" and failure.status == "confirmed":
+                found = by_node.get(failure.node_id)
+                doubt = evidence.replay_mismatch(found.last_exchange if found else None)
+                if doubt is not None:
+                    # A bug that does not reproduce on its own is not reported as one.
+                    await self.repo.update_failure(
+                        failure.id, status="needs_human", summary=f"{failure.summary} ({doubt})"
+                    )
+                    continue
                 if budget is None:
                     budget = self._budget(run)
-                await self._report_bug(run, failure, by_node.get(failure.node_id), budget)
+                await self._report_bug(run, failure, found, budget)
         await self.repo.transition(run.id, RunState.REPORTING)
 
     async def _rerun(self, run: Run, need: list[Failure], by_node: dict[str, CaseResult]) -> None:
@@ -933,6 +950,7 @@ class Engine:
             )
             return
         criterion_id = (context.case or {}).get("criterion_id")
+        proof = evidence.section(case, list(failure.reruns.get("outcomes", [])))
         await self.repo.add_bug_report(
             run.id,
             failure_id=failure.id,
@@ -942,7 +960,9 @@ class Engine:
             criterion_id=criterion_id,
             body=render_bug_body(
                 draft, verdict, context, str(criterion_id) if criterion_id else None
-            ),
+            ).rstrip()
+            + "\n"
+            + proof,
             attachments={"files": context.attachments},
         )
 

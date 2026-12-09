@@ -7,11 +7,13 @@ and size limits are applied before and after parsing.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from defusedxml import ElementTree
+from pydantic import ValidationError
 
-from proofline.runner.models import CaseResult, Outcome
+from proofline.runner.models import CaseResult, HttpExchange, Outcome
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,6 +54,7 @@ def _case(element: Element) -> CaseResult:
     except ValueError:
         duration = 0.0
     return CaseResult(
+        http=_http(element),
         node_id=f"{classname}::{name}" if classname else name,
         name=name,
         classname=classname,
@@ -60,6 +63,20 @@ def _case(element: Element) -> CaseResult:
         message=_clip(message),
         details=_clip(details),
     )
+
+
+def _http(element: Element) -> list[HttpExchange]:
+    """The ``proofline.http`` evidence the sandbox attached to a failed test, if any.
+    Malformed evidence is dropped, never trusted."""
+    for prop in element.iter("property"):
+        if prop.get("name") != "proofline.http":
+            continue
+        try:
+            items = json.loads(prop.get("value") or "[]")
+            return [HttpExchange.model_validate(x) for x in items[-5:]]
+        except (ValueError, TypeError, ValidationError):
+            return []
+    return []
 
 
 def parse_junit_xml(text: str) -> list[CaseResult]:
