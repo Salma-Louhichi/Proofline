@@ -17,6 +17,26 @@
   {% endif %}
 </div>
 {% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
+{% if setup %}
+{% set done = setup|selectattr("2")|list|length %}
+{% set nxt = setup|rejectattr("2")|first %}
+<section class="start setup" aria-labelledby="setup-title">
+  <div class="start-head">
+    <div><p class="kicker">Project setup · {{ done }} of {{ setup|length }}</p>
+      <h2 id="setup-title">{% if nxt %}Next: {{ nxt[0]|lower }}{% else %}Ready{% endif %}</h2></div>
+  </div>
+  <div class="meter" role="progressbar" aria-label="Project setup" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (100 * done / setup|length)|int }}"><span class="w-{{ (100 * done / setup|length / 5)|int * 5 }}"></span></div>
+  <ol class="start-steps">
+    {% for title, text, ok, anchor in setup %}
+    <li class="{{ 'done' if ok else ('now' if nxt and title == nxt[0] else '') }}">
+      <span class="tick" aria-hidden="true">{% if ok %}{{ icon("check") }}{% else %}{{ loop.index }}{% endif %}</span>
+      <div><strong>{{ title }}</strong><span class="visually-hidden">{{ " (done)" if ok else "" }}</span><p>{{ text }}</p></div>
+      {% if nxt and title == nxt[0] %}<a class="btn sm" href="{{ anchor }}"><span>Go</span>{{ icon("arrow-right") }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
 {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
 
 {% if not verified %}

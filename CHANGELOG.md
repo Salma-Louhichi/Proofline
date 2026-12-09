@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- A setup checklist on each new project's page, until its first run: the
+  domain, test access, where bugs go, the first run, each linked to its
+  section, with the next step highlighted.
 - Slack or Microsoft Teams messages (Settings → Notifications): when bug
   reports wait for review, a plan waits for approval, or a run fails or
   finishes, with a button to the run. One sealed webhook per organization,
