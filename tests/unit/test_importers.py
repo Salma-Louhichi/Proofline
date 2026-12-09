@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from idp import SAME, FakeIdP, new_org, sso_app, web_client
-from proofline.importers import ImportError_, criteria_of, import_stories
+from proofline.importers import StoryImportError, criteria_of, import_stories
 from proofline.specs import StorySet
 from proofline.wiring import App
 
@@ -127,8 +127,9 @@ def test_bold_headings_and_numbered_lists_are_understood() -> None:
     ],
 )
 def test_unusable_files_are_explained(content: str, message: str) -> None:
-    with pytest.raises(ImportError_, match=message):
-        import_stories("f.json" if content.startswith(("[", "{")) else "f.csv", content, "A")
+    name = "f.json" if content.startswith(("[", "{")) else "f.csv"
+    with pytest.raises(StoryImportError, match=message):
+        import_stories(name, content, "A")
 
 
 # -- in the app --------------------------------------------------------------------
