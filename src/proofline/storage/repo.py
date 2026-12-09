@@ -461,6 +461,28 @@ class Repository:
                 )
             s.add(RunEvent(run_id=target_id, kind="suite_copied", detail={"from": source_id}))
 
+    async def copy_stories(self, source_id: str, target_id: str, keys: list[str]) -> None:
+        """Test files and finished story work of some stories, from one run to another."""
+        wanted = set(keys)
+        async with self.session() as s:
+            files = await s.scalars(select(TestFile).where(TestFile.run_id == source_id))
+            for f in files:
+                if f.story_id in wanted:
+                    s.add(
+                        TestFile(
+                            run_id=target_id, path=f.path, story_id=f.story_id, content=f.content
+                        )
+                    )
+            work = await s.scalars(select(StoryWork).where(StoryWork.run_id == source_id))
+            for w in work:
+                if w.story_id in wanted:
+                    s.add(
+                        StoryWork(
+                            run_id=target_id, story_id=w.story_id, status=w.status,
+                            error=w.error, case_ids=w.case_ids,
+                        )
+                    )  # fmt: skip
+
     # -- remote sandbox jobs ------------------------------------------------------
 
     async def add_sandbox_job(

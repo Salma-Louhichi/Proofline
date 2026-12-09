@@ -117,8 +117,8 @@ they depend on.
 - [x] **QA 4** Regression across runs: newly failing, fixed, still failing
 - [x] **QA 5** Duplicate detection across runs: link to the earlier report instead of a new one
 - [x] **QA 6** Coverage view: acceptance criteria × tests, with failed authoring visible
+- [x] Tests that adapt between runs (the repair loop applied to the stored suite)
 - [x] **QA 7** Flaky-test quarantine: flakiness tracked per test over time
-- [ ] Tests that adapt between runs (the repair loop applied to the stored suite)
 - [ ] A dashboard per project: cost, time saved, bugs prevented
 
 ### Phase 4: getting paid and earning trust

@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Tests that adapt between runs: stories unchanged since the project's
+  previous run (same text, criteria, test data and API document) keep that
+  run's cases and tests; only new or changed stories are planned and written.
+  Carried-over tests that break are repaired as usual, and the repaired files
+  are what the next run inherits. *Write every test again* starts over.
 - Scheduled runs: every day or every weekday at an hour (UTC), per project.
   The worker claims each slot with a conditional update, so several workers
   start one run per slot, and downtime starts one catch-up run, not a backlog.

@@ -28,6 +28,11 @@ class RunOptions(BaseModel):
     publish_tests: bool = Field(default=True, description="Propose the suite as a pull request.")
     max_repairs: int = Field(default=3, ge=0, le=3, description="Repair attempts per test.")
     explore: bool = Field(default=True, description="Run the Explorer before UI authoring.")
+    fresh: bool = Field(
+        default=False,
+        description="Plan and write every test again, instead of carrying over the previous "
+        "run's tests for unchanged stories.",
+    )
     spec_context: Literal["rag", "full", "none"] = Field(
         default="rag",
         description=(
@@ -65,6 +70,7 @@ def build_run_config(
         # The Explorer's browser runs in Docker, which only the docker backend has
         # (ADR-012): on Azure, UI tests are written from the stories.
         "explore": options.explore and settings.sandbox_backend == "docker",
+        "adapt": not options.fresh,
     }
     if inputs is not None:
         return config | {
