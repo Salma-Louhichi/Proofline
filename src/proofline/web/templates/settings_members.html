@@ -1,7 +1,8 @@
 {% extends "_settings.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Members · {{ viewer.org.name }} · Proofline{% endblock %}
 {% block heading %}Members{% endblock %}
-{% block sub %}Who can see and decide on {{ viewer.org.name }}'s runs. Reviewers approve and reject; viewers only read.{% endblock %}
+{% block sub %}Who can see and decide on {{ viewer.org.name }}'s runs. Reviewers start runs and approve or reject; viewers only read. The owner's role is fixed.{% endblock %}
 {% block panel %}
 <section class="block" aria-labelledby="people">
   <div class="block-head"><h2 id="people">People</h2><span class="count">{{ members|length }}</span></div>
@@ -13,10 +14,15 @@
         <tr>
           <td>{{ user.name }}{% if user.id == viewer.user.id %} <span class="muted">(you)</span>{% endif %}</td>
           <td class="mono">{{ user.email }}</td>
+          {% if role == "owner" or user.id == viewer.user.id %}
+          <td><span class="tag">{{ role }}</span>{% if role == "owner" %} <span class="muted hint-inline">fixed</span>{% endif %}</td>
+          <td></td>
+          {% else %}
           <td>
             <form class="inline" method="post" action="/settings/members/{{ user.id }}">
               <label class="visually-hidden" for="role-{{ user.id }}">Role of {{ user.name }}</label>
               <select class="input" id="role-{{ user.id }}" name="role">
+                {% if role not in roles %}<option value="{{ role }}" selected disabled>{{ role }}</option>{% endif %}
                 {% for r in roles %}<option value="{{ r }}"{% if r == role %} selected{% endif %}>{{ r }}</option>{% endfor %}
               </select>
               <button class="btn ghost sm" type="submit">Save</button>
@@ -28,6 +34,7 @@
               <button class="btn danger sm" type="submit">Remove</button>
             </form>
           </td>
+          {% endif %}
         </tr>
       {% endfor %}
       </tbody>
@@ -46,15 +53,27 @@
     </select>
     <button class="btn" type="submit">Invite</button>
   </form>
-  <p class="caption">They join when they sign in through your identity provider with that address, and only if the provider confirms the address is theirs.</p>
+  {% if letter %}
+  <div class="card letter" aria-label="Invitation email">
+    <div class="letter-head">
+      <div><p class="kicker">Email to {{ letter.to }}</p><h3>{{ letter.subject }}</h3></div>
+      <div class="actions">
+        <a class="btn sm" href="{{ letter.mailto }}">{{ icon("arrow-up-right") }}<span>Open in my email</span></a>
+        <button type="button" class="btn ghost sm" data-copy="letter-body">{{ icon("copy") }}<span>Copy text</span></button>
+      </div>
+    </div>
+    <pre id="letter-body" class="letter-body">{{ letter.body }}</pre>
+  </div>
+  {% endif %}
+  <p class="caption">They join when they sign in through your identity provider with that address, and only if the provider confirms the address is theirs.{% if not emails_sent %} This deployment has no mail server configured, so Proofline prepares the email for you to send.{% endif %}</p>
   {% if invitations %}
   <div class="table-wrap spaced">
     <table>
       <thead><tr><th scope="col">Pending invitation</th><th scope="col">Role</th><th scope="col">Sent</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody>
-      {% for inv in invitations %}
+      {% for inv, mail in invitations %}
         <tr><td class="mono">{{ inv.email }}</td><td>{{ inv.role }}</td><td class="n">{{ inv.created_at|when }}</td>
-          <td class="n"><form class="inline" method="post" action="/settings/invitations/{{ inv.id }}/revoke"><button class="btn ghost sm" type="submit">Withdraw</button></form></td></tr>
+          <td class="n"><a class="btn ghost sm" href="{{ mail.mailto }}">Email again</a> <form class="inline" method="post" action="/settings/invitations/{{ inv.id }}/revoke"><button class="btn ghost sm" type="submit">Withdraw</button></form></td></tr>
       {% endfor %}
       </tbody>
     </table>

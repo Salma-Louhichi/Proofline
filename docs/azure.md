@@ -91,6 +91,11 @@ Secrets and variables → Actions*), where `deploy.yml` passes them to Terraform
 | Variable | `PUBLIC_URL` | only with a custom domain | only with a custom domain |
 | Variable | `OIDC_PIN_METADATA` | leave unset (`true`) | leave unset (`true`) |
 
+**Invitation emails.** The apps cannot reach a mail server, so on Azure the
+members page prepares each invitation for the inviter to send from their own
+mail (*Open in my email*). With egress to an SMTP provider, set the
+`PROOFLINE_SMTP_*` settings and Proofline sends them itself.
+
 **The worker.** Runs execute only while the worker has a replica. Every deploy
 uses the repository variable `WORKER_REPLICAS` (`1` while you demo, `0` or
 unset between demos to save credit); *Run workflow* can override it once.

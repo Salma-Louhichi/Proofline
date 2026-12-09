@@ -37,7 +37,11 @@
     {% else %}
     <pre class="markdown">{{ bug.body }}</pre>
     {% if bug.attachments %}{% include "_shots.html" %}{% endif %}
-    {% if bug.issue_url %}<p class="filed">{{ icon("arrow-up-right") }}<span>Filed as <a href="{{ bug.issue_url }}" rel="noopener">{{ bug.issue_url }}</a></span></p>{% endif %}
+    <p class="filed">
+      {% if bug.issue_url and bug.issue_url.startswith("http") %}{{ icon("arrow-up-right") }}<span>Filed as <a href="{{ bug.issue_url }}" rel="noopener">{{ bug.issue_url }}</a></span>
+      {% elif bug.issue_url %}{{ icon("check") }}<span>Filed in Proofline's own tracker (no GitHub repository connected)</span>{% endif %}
+      <a class="btn ghost sm push" href="/review/{{ run_id }}/download/bugs/{{ bug.id }}.md" download>{{ icon("download") }}<span>Download (.md)</span></a>
+    </p>
     {% endif %}
   </div>
   <p class="proofline" title="SHA-256 of the title and body an approval is signed over"><span>sha256</span><b>{{ bug.content_sha256[:16] }}</b></p>

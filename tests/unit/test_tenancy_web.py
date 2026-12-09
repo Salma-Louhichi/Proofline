@@ -9,10 +9,13 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from fakes import new_run
 from idp import SAME, FakeIdP, new_org, sign_in, sso_app, web_client
 from proofline import tenancy
+from proofline.storage.accounts import AccountError
+from proofline.storage.models import User
 from proofline.wiring import App
 
 
@@ -116,16 +119,86 @@ async def test_roles_limit_what_members_can_do(
     assert refused.status_code == 403
 
 
-async def test_the_last_owner_cannot_demote_themselves(
+async def _members(state: App, email: str) -> tuple[str, dict[str, tuple[str, str]]]:
+    """The organization of `email`, and its members by email: (user id, role)."""
+    with tenancy.system():
+        async with state.repo.session() as s:
+            found = await s.scalar(select(User).where(User.email == email))
+        assert found is not None
+        org = (await state.accounts.orgs_of(found.id))[0][0]
+        people = {u.email: (u.id, r) for u, r in await state.accounts.members(org.id)}
+    return org.id, people
+
+
+async def test_people_are_invited_as_reviewers_or_viewers_only(
     client: httpx.AsyncClient, idp: FakeIdP
 ) -> None:
-    await new_org(client, idp, "solo@acme.test", "Solo")
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    for role in ("owner", "admin"):
+        refused = await client.post(
+            "/settings/members/invite", data={"email": "x@acme.test", "role": role}, headers=SAME
+        )
+        assert refused.status_code == 400
+        assert "reviewers or viewers" in refused.text
+    form = await client.get("/settings/members")
+    assert '<option value="admin"' not in form.text
+    assert '<option value="owner"' not in form.text
+
+
+async def test_an_invitation_without_a_mail_server_is_ready_to_send(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    sent = await client.post(
+        "/settings/members/invite", data={"email": "Rev@Acme.test", "role": "reviewer"},
+        headers=SAME,
+    )  # fmt: skip
+    assert sent.status_code == 200
+    assert "Send them the email below" in sent.text
+    assert "invited you to Acme on Proofline" in sent.text
+    assert 'href="mailto:rev%40acme.test?subject=' in sent.text
+    assert "/review/login" in sent.text
+    assert "Email again" in sent.text
+
+
+async def test_the_owner_is_fixed_and_nobody_changes_their_own_role(
+    client: httpx.AsyncClient, idp: FakeIdP, state: App
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    await client.post(
+        "/settings/members/invite", data={"email": "rev@acme.test", "role": "reviewer"},
+        headers=SAME,
+    )  # fmt: skip
+    await sign_in(client, idp, "rev@acme.test")
+    await sign_in(client, idp, "owner@acme.test")
+    org_id, people = await _members(state, "owner@acme.test")
+    owner_id, reviewer_id = people["owner@acme.test"][0], people["rev@acme.test"][0]
+
     page = await client.get("/settings/members")
-    user_id = page.text.split('action="/settings/members/')[1].split('"')[0]
-    response = await client.post(f"/settings/members/{user_id}", data={"role": "viewer"},
+    assert f'action="/settings/members/{owner_id}"' not in page.text  # no controls
+    assert f'action="/settings/members/{reviewer_id}"' in page.text
+
+    myself = await client.post(f"/settings/members/{owner_id}", data={"role": "viewer"},
+                               headers=SAME)  # fmt: skip
+    assert myself.status_code == 403
+    demoted = await client.post(f"/settings/members/{reviewer_id}", data={"role": "viewer"},
+                                headers=SAME)  # fmt: skip
+    assert "Member updated" in demoted.text
+    promoted = await client.post(f"/settings/members/{reviewer_id}", data={"role": "admin"},
                                  headers=SAME)  # fmt: skip
-    assert response.status_code == 400
-    assert "at least one owner" in response.text
+    assert promoted.status_code == 400
+
+    # A second owner (set by the operator) still cannot be removed from the app.
+    with tenancy.system():
+        await state.accounts.set_role(org_id, reviewer_id, "owner", operator=True)
+    removed = await client.post(f"/settings/members/{reviewer_id}", data={"role": "remove"},
+                                headers=SAME)  # fmt: skip
+    assert removed.status_code == 400
+    assert "Only the Proofline operator" in removed.text
+    with tenancy.system():
+        await state.accounts.set_role(org_id, reviewer_id, None, operator=True)
+        with pytest.raises(AccountError, match="at least one owner"):
+            await state.accounts.set_role(org_id, owner_id, None, operator=True)
 
 
 async def test_api_keys_act_for_their_organization_only(
