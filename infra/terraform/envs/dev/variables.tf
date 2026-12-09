@@ -51,6 +51,16 @@ variable "oidc_client_secret" {
   sensitive = true
   default   = ""
 }
+variable "stripe_webhook_secret" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+variable "stripe" {
+  description = "Stripe billing, not secret: link_team, link_business, price_team, price_business, portal_url"
+  type        = map(string)
+  default     = {}
+}
 variable "oidc_metadata" {
   description = "Pinned provider metadata (issuer, authorization endpoint, public keys) as JSON; the app then never calls the provider"
   type        = string

@@ -73,7 +73,7 @@ resource "azurerm_container_app" "api" {
   }
 
   dynamic "secret" {
-    for_each = { for k, v in local.kv_secrets : k => v if contains(["api-token", "approval-private-key", "database-url", "remote-sandbox-token", "session-secret", "oidc-client-secret"], k) }
+    for_each = { for k, v in local.kv_secrets : k => v if contains(["api-token", "approval-private-key", "database-url", "remote-sandbox-token", "session-secret", "oidc-client-secret", "stripe-webhook-secret"], k) }
     content {
       name                = secret.key
       key_vault_secret_id = secret.value
@@ -163,6 +163,20 @@ resource "azurerm_container_app" "api" {
         content {
           name        = "PROOFLINE_OIDC_CLIENT_SECRET"
           secret_name = "oidc-client-secret"
+        }
+      }
+      dynamic "env" {
+        for_each = { for k, v in var.stripe : "PROOFLINE_STRIPE_${upper(k)}" => v if v != "" }
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = contains(keys(local.kv_secrets), "stripe-webhook-secret") ? ["stripe"] : []
+        content {
+          name        = "PROOFLINE_STRIPE_WEBHOOK_SECRET"
+          secret_name = "stripe-webhook-secret"
         }
       }
     }

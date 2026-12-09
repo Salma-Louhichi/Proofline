@@ -32,6 +32,12 @@ env:
   TF_VAR_oidc_provider_name: ${{ vars.OIDC_PROVIDER_NAME }}
   TF_VAR_oidc_trust_email: ${{ vars.OIDC_TRUST_EMAIL || 'false' }}
   TF_VAR_public_url: ${{ vars.PUBLIC_URL }}
+  # Stripe billing (docs/billing.md): links and prices are public; the webhook secret is not.
+  TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+  TF_VAR_stripe: >-
+    {"link_team": "${{ vars.STRIPE_LINK_TEAM }}", "link_business": "${{ vars.STRIPE_LINK_BUSINESS }}",
+    "price_team": "${{ vars.STRIPE_PRICE_TEAM }}", "price_business": "${{ vars.STRIPE_PRICE_BUSINESS }}",
+    "portal_url": "${{ vars.STRIPE_PORTAL_URL }}"}
   # The apps have no internet egress, so the provider's metadata and public keys are
   # fetched here and pinned in the app (ADR-015). "false" uses the code flow instead.
   OIDC_PIN_METADATA: ${{ vars.OIDC_PIN_METADATA || 'true' }}

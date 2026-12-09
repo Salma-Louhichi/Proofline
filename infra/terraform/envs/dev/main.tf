@@ -98,6 +98,7 @@ module "security" {
     },
     var.tracker_github_token == "" ? {} : { "tracker-github-token" = var.tracker_github_token },
     var.oidc_client_secret == "" ? {} : { "oidc-client-secret" = var.oidc_client_secret },
+    var.stripe_webhook_secret == "" ? {} : { "stripe-webhook-secret" = var.stripe_webhook_secret },
   )
   tags = local.tags
 }
@@ -126,6 +127,7 @@ module "apps" {
   oidc_client_id                 = var.oidc_client_id
   oidc_provider_name             = var.oidc_provider_name
   oidc_metadata                  = var.oidc_metadata
+  stripe                         = var.stripe
   oidc_trust_email               = var.oidc_trust_email
   tags                           = local.tags
 }
