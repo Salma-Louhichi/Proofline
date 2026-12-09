@@ -1,0 +1,39 @@
+{% extends "_settings.html" %}
+{% block title %}Data · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block heading %}Your data{% endblock %}
+{% block sub %}Where {{ viewer.org.name }}'s data lives, how long it is kept, and how to delete it.{% endblock %}
+{% block panel %}
+<dl class="tiles data">
+  <div><dt>Stored in</dt><dd class="text">{{ region }}</dd><p>Database, files and test runs; the model runs in the same region.</p></div>
+  <div><dt>Encryption</dt><dd class="text">At rest and in transit</dd><p>Test credentials and tokens are also sealed per organization.</p></div>
+  <div><dt>Isolation</dt><dd class="text">Per organization</dd><p>Enforced by the database itself (row-level security).</p></div>
+  <div><dt>Agreement</dt><dd class="text"><a href="/legal/dpa">Data processing</a></dd><p>The terms, the sub-processors and the security measures.</p></div>
+</dl>
+
+<section class="block" aria-labelledby="retention">
+  <div class="block-head"><h2 id="retention">How long runs are kept</h2></div>
+  <form class="card actions" method="post" action="/settings/data/retention">
+    <label for="r-days">Delete finished runs after</label>
+    <select class="input narrow" id="r-days" name="days">
+      <option value="forever"{% if org.retention_days is none %} selected{% endif %}>never</option>
+      {% for d in choices %}<option value="{{ d }}"{% if org.retention_days == d %} selected{% endif %}>{{ d }} days</option>{% endfor %}
+    </select>
+    <button class="btn" type="submit">Save</button>
+    <span class="hint">Runs, their tests, results, bug reports and files are deleted; runs waiting for a decision are kept. The audit log is kept, and each deletion is recorded in it. Download what you need first (each run's page has <em>Download</em>).</span>
+  </form>
+</section>
+
+{% if viewer.role == "owner" %}
+<section class="block" aria-labelledby="erase">
+  <div class="block-head"><h2 id="erase">Delete {{ viewer.org.name }}</h2></div>
+  <form class="card danger-zone" method="post" action="/settings/data/delete-organization">
+    <p>Deletes every project, run, report, key, invitation and membership of {{ viewer.org.name }}, at once and for good. People keep their own accounts. Cancel a paid plan in the billing portal first.</p>
+    <div class="actions">
+      <label for="erase-name">Type <strong>{{ viewer.org.name }}</strong> to confirm</label>
+      <input class="input narrow" id="erase-name" name="confirm" autocomplete="off" maxlength="80">
+      <button class="btn danger" type="submit">Delete the organization</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

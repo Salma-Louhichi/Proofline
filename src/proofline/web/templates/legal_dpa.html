@@ -1,0 +1,59 @@
+{% extends "_site.html" %}
+{% block title %}Data processing agreement · Proofline{% endblock %}
+{% block content %}
+<article class="prose">
+<p class="kicker">Legal</p>
+<h1>Data processing agreement</h1>
+<p class="lede">How Proofline processes personal data on behalf of its customers, under Article 28 of the EU General Data Protection Regulation (GDPR). It forms part of the agreement between the customer (the controller) and the operator of this Proofline deployment (the processor).</p>
+
+<h2>1. Subject matter and duration</h2>
+<p>The processor tests the customer's applications and keeps the results, for as long as the customer's organization exists, within the retention the customer chooses (Settings → Data).</p>
+
+<h2>2. Nature and purpose</h2>
+<p>Planning, writing and running tests against the customer's applications, sorting failures, drafting bug reports for people to approve, and filing the approved ones where the customer chooses.</p>
+
+<h2>3. Personal data and data subjects</h2>
+<ul>
+  <li><strong>The customer's team members:</strong> name, email address, identity-provider identifier, role, sign-in times and their decisions (the audit log).</li>
+  <li><strong>Test data the customer provides:</strong> test accounts and, in responses recorded as evidence, whatever the application under test returns. Customers should test with non-production data; secrets in recorded bodies are masked.</li>
+</ul>
+
+<h2>4. Processor obligations</h2>
+<ul>
+  <li>Processes data only on the customer's documented instructions: the settings and actions in the product.</li>
+  <li>Keeps personal data in the region stated below, and confidential to people bound by confidentiality.</li>
+  <li>Applies the security measures in section 7, and keeps them current.</li>
+  <li>Notifies the customer without undue delay, and within 72 hours of becoming aware, of a personal data breach affecting its data.</li>
+  <li>Assists with data subject requests: an owner can export the audit log and every run, and delete the organization (Settings → Data).</li>
+  <li>Deletes the customer's data at the end of the service: deleting the organization removes it from the database at once; backups expire within 7 days.</li>
+  <li>Makes available the information needed to demonstrate compliance, including this page, the <a href="/security">security overview</a> and the public threat model.</li>
+</ul>
+
+<h2>5. Location</h2>
+<p>Customer data is stored and processed in <strong>{{ region }}</strong>.</p>
+
+<h2>6. Sub-processors</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Sub-processor</th><th scope="col">Purpose</th><th scope="col">Location</th></tr></thead>
+  <tbody>
+    <tr><td>Microsoft Azure</td><td>Hosting, database, storage, key management, monitoring</td><td>{{ region }}</td></tr>
+    <tr><td>Azure OpenAI Service</td><td>The language model the agents use; prompts and outputs are not used to train models</td><td>{{ region }}</td></tr>
+    <tr><td>The customer's identity provider (e.g. Auth0, Microsoft Entra ID)</td><td>Sign-in</td><td>Chosen by the customer</td></tr>
+    <tr><td>Stripe</td><td>Payments for paid plans (billing contact and payment details, not test data)</td><td>Stripe's processing locations</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Trackers and chat services a customer connects (GitHub, Jira, Linear, Slack, Teams) receive what the customer sends there and act under the customer's own agreements with them.</p>
+
+<h2>7. Security measures</h2>
+<ul>
+  <li>Separation per organization enforced by the database (row-level security), tested against cross-organization access.</li>
+  <li>Tests run in a sandbox that can reach only the application under test; a domain must be proven before it is tested.</li>
+  <li>Sign-in through the customer's identity provider; roles; server-side sessions.</li>
+  <li>Encryption in transit (TLS) and at rest; test credentials, tracker tokens and webhooks additionally sealed (AES-256-GCM) per organization.</li>
+  <li>An append-only audit log of sign-ins, changes and decisions, exportable.</li>
+  <li>Signed approvals: nothing is filed without a person's approval over the exact content.</li>
+</ul>
+</article>
+{% endblock %}

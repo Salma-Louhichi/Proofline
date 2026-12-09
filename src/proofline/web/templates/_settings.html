@@ -16,6 +16,7 @@
   <a href="/settings/notifications"{% if tab == "notifications" %} aria-current="page"{% endif %}>Notifications</a>
   <a href="/settings/usage"{% if tab == "usage" %} aria-current="page"{% endif %}>Usage</a>
   <a href="/settings/audit"{% if tab == "audit" %} aria-current="page"{% endif %}>Audit log</a>
+  <a href="/settings/data"{% if tab == "data" %} aria-current="page"{% endif %}>Data</a>
   {% endif %}
 </nav>
 {% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}

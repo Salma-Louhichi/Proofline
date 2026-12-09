@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     # back through the browser. The deploy fetches it (ADR-015). No client secret needed.
     oidc_metadata: str | None = None
     token_sign_in: bool = True  # turn off in production once SSO works
+    # Where customer data is stored, as shown to customers (Settings → Data, /security).
+    data_region: str = "where this deployment runs"
     # Invitation emails over SMTP (any provider: SendGrid, Mailgun, Office 365, Gmail).
     # Without it, the app prepares the email for the inviter to send from their own mail.
     smtp_host: str | None = None

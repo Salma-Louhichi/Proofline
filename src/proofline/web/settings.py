@@ -20,6 +20,7 @@ from proofline import (
     mailer,
     notify,
     projects,
+    retention,
     scheduling,
     tenancy,
     usage,
@@ -247,6 +248,60 @@ async def audit_export(
     media = "text/csv; charset=utf-8" if format == "csv" else "application/json"
     return Response(body, media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
+
+
+# -- data: retention, location, erasure ------------------------------------------------
+
+
+async def _data_page(
+    request: Request, person: Viewer, status_code: int = 200, **extra: Any
+) -> Response:
+    assert person.org is not None
+    org = await app_of(request).accounts.get_org(person.org.id)
+    return render(
+        request, "settings_data.html", person, status_code=status_code, section="settings",
+        tab="data", org=org, choices=retention.CHOICES,
+        region=app_of(request).settings.data_region, **extra,
+    )  # fmt: skip
+
+
+@router.get("/data", response_class=HTMLResponse)
+async def data_page(request: Request) -> Response:
+    return await _data_page(request, await require(request, "manage"))
+
+
+@router.post("/data/retention", response_class=HTMLResponse)
+async def set_retention(request: Request, days: Annotated[str, Form(max_length=6)]) -> Response:
+    person = await require(request, "manage", post=True)
+    assert person.org is not None
+    value = None if days == "forever" else int(days) if days.isdigit() else -1
+    if value is not None and value not in retention.CHOICES:
+        raise HTTPException(422, "unknown retention")
+    await app_of(request).accounts.set_retention(person.org.id, value)
+    await _audit(request, person, "data.retention_set", "runs", days=value)
+    message = (
+        "Runs are kept until you delete them."
+        if value is None
+        else f"Finished runs older than {value} days are deleted, about once an hour."
+    )
+    return await _data_page(request, person, message=message)
+
+
+@router.post("/data/delete-organization")
+async def delete_organization(
+    request: Request, confirm: Annotated[str, Form(max_length=80)] = ""
+) -> Response:
+    """Erasure: the owner deletes the organization and everything it holds."""
+    person = await require(request, "manage", post=True)
+    assert person.org is not None
+    if person.role != "owner":
+        raise HTTPException(403, "only the owner can delete the organization")
+    if confirm.strip() != person.org.name:
+        return await _data_page(
+            request, person, 400, error="Type the organization's name exactly to confirm."
+        )
+    await retention.delete_organization(app_of(request), person.org.id)
+    return RedirectResponse("/onboarding", status_code=303)
 
 
 # -- usage and plan --------------------------------------------------------------------
