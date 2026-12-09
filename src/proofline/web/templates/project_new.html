@@ -11,6 +11,12 @@
   </div>
 </div>
 {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+{% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
+{% if imported and imported.skipped %}
+<details class="card skipped"><summary>{{ imported.skipped|length }} issue(s) skipped</summary>
+  <ul>{% for line in imported.skipped %}<li>{{ line }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
 {% if sample %}
 <div class="card sample" data-tour="1" data-tour-title="The fastest way in" data-tour-text="One click adds ShopLite, a small online shop that runs next to Proofline. Everything below is filled in for you and its domain is already verified.">
   <div>
@@ -43,6 +49,12 @@
     <input class="file-input" id="p-stories-file" name="stories_file" type="file" accept=".yaml,.yml,text/yaml" aria-label="Upload user stories">
     <textarea class="input" id="p-stories" name="stories_text" spellcheck="false" placeholder="app: Checkout&#10;stories:&#10;  - id: US-01&#10;    title: Pay for a cart&#10;    story: As a shopper ...&#10;    acceptance_criteria:&#10;      - id: AC-01.1&#10;        text: ...">{{ value.stories_text or '' }}</textarea>
     <span class="hint">Upload a file or paste it. Each story has an id like US-01 and criteria like AC-01.1. <a href="/guide#g-own">See a real example</a>.</span>
+    <div class="import-row" data-tour="6" data-tour-title="Already in Jira, Linear or GitHub?" data-tour-text="Upload an export instead of writing YAML. Proofline finds the acceptance criteria under an 'Acceptance criteria' heading, in checklists or Given/When/Then lines, and shows the result here to review.">
+      <label class="file-label" for="p-import">{{ icon("arrow-up-right") }}<span>Or import from Jira, Linear or GitHub</span></label>
+      <input class="file-input" id="p-import" name="stories_import" type="file" accept=".csv,.json,text/csv,application/json">
+      <button class="btn ghost sm" type="submit" formaction="/settings/projects/new/import" formnovalidate>Import</button>
+      <span class="hint">Jira: <em>Export → CSV (all fields)</em>. Linear: <em>Export → CSV</em>. GitHub: <code>gh issue list --json number,title,body --limit 200 &gt; issues.json</code></span>
+    </div>
   </div>
   <div class="field" data-tour="5" data-tour-title="How to talk to your API" data-tour-text="The OpenAPI document lists your endpoints and fields, so tests call them correctly. Most frameworks publish it; FastAPI at /openapi.json.">
     <label for="p-openapi">OpenAPI document (JSON)</label>

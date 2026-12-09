@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Stories imported from Jira (CSV), Linear (CSV) and GitHub Issues (JSON)
+  exports on the New project page. Acceptance criteria are found by code
+  (an "Acceptance criteria" heading, checklists, Given/When/Then), issues
+  without any are listed as skipped, and the result is shown for review.
 - The GitHub Action reports back: it starts a run for a project with an API
   key, fails the check while bug reports wait for a decision (`fail-on`),
   keeps one comment per pull request up to date, and writes a job summary.
