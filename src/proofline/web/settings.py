@@ -305,6 +305,19 @@ async def _project_page(
     request: Request, person: Viewer, project: Project, status_code: int = 200, **extra: Any
 ) -> Response:
     runs = await app_of(request).repo.list_runs(20, project_id=project.id)
+    verified = projects.is_verified(project)
+    tracker = (project.tracker or {}).get("kind", "local")
+    setup = [
+        ("Describe the application", "Stories and API document saved.", True, "#edit"),
+        ("Prove the domain is yours", "A DNS record or a small file; the sample is already proven.",
+         verified, "#verify"),
+        ("Give tests a way to sign in", "Optional: a test account or token, so no test guesses.",
+         bool(project.access_mode), "#access"),
+        ("Choose where approved bugs go", "Optional: GitHub, Jira, Linear, or keep them here.",
+         tracker != "local", "#tracker"),
+        ("Start the first run", "About 10 to 15 minutes; you can follow every stage.",
+         bool(runs), "#runs"),
+    ]  # fmt: skip
     return render(
         request,
         "project.html",
@@ -312,8 +325,9 @@ async def _project_page(
         status_code=status_code,
         section="projects",
         project=project,
-        verified=projects.is_verified(project),
+        verified=verified,
         sample=projects.is_sample(project),
+        setup=setup if not runs and person.can_manage else None,
         check=_verification(project),
         runs=runs,
         **extra,

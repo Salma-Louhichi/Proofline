@@ -105,7 +105,7 @@ they depend on.
 - [x] **QA 2** Self-check: the last failing request is replayed outside the test; a failure that does not reproduce goes to a human, not to a report
 - [x] **QA 3** Evidence on every report: the real request and response, the replay and the reruns, written by code
 - [x] **QA 8** Test access per project: a test account or token given once, used by every test
-- [ ] Setup wizard: from spec to first run in about 10 minutes, including stories imported from other tools
+- [x] Setup wizard: from spec to first run in about 10 minutes (sample project, story import, a setup checklist per project, guided tour)
 - [x] **QA 9** CI status: the GitHub Action starts a run on a pull request or deploy, reports a check and comments
 - [x] Stories imported from Jira, Linear and GitHub Issues (their exports; criteria found by code, reviewed before saving)
 - [x] Approved bugs filed in Jira, Linear or GitHub, per project

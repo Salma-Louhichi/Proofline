@@ -419,3 +419,17 @@ async def test_the_checklist_ticks_itself_and_can_be_hidden(
     assert "Getting started" not in hidden.text
     guide = await client.get("/guide")
     assert "show the list on Reviews" in guide.text
+
+
+async def test_a_new_project_shows_its_setup_steps_until_the_first_run(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    await client.post("/settings/projects/sample", headers=SAME)
+    page = await client.get("/settings/projects/shoplite-sample")
+    assert "Project setup · 2 of 5" in page.text  # described, and the sample is proven
+    assert "Next: give tests a way to sign in" in page.text
+    assert 'href="#access"' in page.text
+    await client.post("/settings/projects/shoplite-sample/runs", headers=SAME)
+    after = await client.get("/settings/projects/shoplite-sample")
+    assert "Project setup" not in after.text  # it has done its job
