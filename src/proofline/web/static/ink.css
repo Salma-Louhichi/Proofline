@@ -617,6 +617,10 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .plan .price small { font: 400 13px var(--sans); color: var(--ink-3); }
 .plan ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); display: grid; gap: 4px; }
 
+/* -- audit log */
+.audit-filter { margin-bottom: 8px; }
+.audit td { font-size: 13px; vertical-align: top; }
+
 /* -- story import ----------------------------------------------------------- */
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
 .import-row .file-label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }

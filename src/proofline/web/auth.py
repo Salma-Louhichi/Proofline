@@ -17,7 +17,7 @@ from urllib.parse import quote, urlparse
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from proofline import tenancy
+from proofline import audit, tenancy
 from proofline.storage.accounts import AccountError, can_manage, can_review, slugify
 from proofline.storage.models import Membership
 from proofline.web.oidc import LoginState, SignInError, seal, unseal
@@ -146,6 +146,9 @@ async def _signed_in(request: Request, user: User, next_url: str) -> Response:
     with tenancy.system():
         orgs = await accounts.orgs_of(user.id)
         secret = await accounts.create_session(user.id, orgs[0][0].id if orgs else None)
+    if orgs:
+        await audit.record(app_of(request).repo, orgs[0][0].id, f"{user.name} <{user.email}>",
+                           "signed_in", user.email, via=user.issuer)  # fmt: skip
     response = RedirectResponse(next_url if orgs else "/onboarding", status_code=303)
     _set_session(request, response, secret)
     response.delete_cookie(LOGIN_COOKIE, path="/auth")
@@ -382,6 +385,8 @@ async def create_org(request: Request, name: Annotated[str, Form(max_length=80)]
             {"viewer": person, "reviewer": person.name, "error": str(exc), "value": name},
             status_code=400,
         )
+    await audit.record(accounts.repo, org.id, audit.actor_of(person), "organization.created",
+                       org.name)  # fmt: skip
     return RedirectResponse("/settings/projects/new?welcome=1", status_code=303)
 
 

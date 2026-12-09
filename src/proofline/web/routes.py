@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from proofline import __version__, history, tenancy
+from proofline import __version__, audit, history, tenancy
 from proofline.agents.planner import TestPlan
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
 from proofline.projects import sample_target
@@ -228,6 +228,12 @@ async def run_live(request: Request, run_id: str) -> dict[str, Any]:
     }
 
 
+async def _audit(app: App, person: Viewer, action: str, target: str, **detail: object) -> None:
+    if person.org is not None:
+        await audit.record(app.repo, person.org.id, audit.actor_of(person), action, target,
+                           **detail)  # fmt: skip
+
+
 @router.post("/{run_id}/plan", response_class=HTMLResponse)
 async def plan_decision(
     request: Request,
@@ -249,6 +255,7 @@ async def plan_decision(
         )
     except ReviewError as exc:
         return await _page(request, run_id, person, error=str(exc))
+    await _audit(app, person, f"plan.{decision}d", f"run {run_id}", reason=reason)
     return await _page(request, run_id, person, message=f"Plan {decision}d.")
 
 
@@ -294,6 +301,8 @@ async def bug_decision(
         )
     review = await review_state(app.repo, run_id)
     bug = next(b for b in review.bugs if b["id"] == bug_id)
+    await _audit(app, person, f"bug.{decision}d", f"run {run_id} report #{bug_id}",
+                 title=bug["title"], reason=reason)  # fmt: skip
     return templates.TemplateResponse(
         request, "bug_card.html", {"bug": bug, "run_id": run_id, "editable": False}
     )
@@ -320,6 +329,7 @@ async def pr_decision(
         )
     except ReviewError as exc:
         return await _page(request, run_id, person, error=str(exc))
+    await _audit(app, person, f"test_pr.{decision}d", f"run {run_id}", reason=reason)
     return await _page(request, run_id, person, message=f"Test pull request {decision}d.")
 
 
@@ -333,6 +343,8 @@ async def failure_verdict(
         await resolve_failure(app.repo, run_id, failure_id, verdict, person.name)
     except ReviewError as exc:
         return await _page(request, run_id, person, error=str(exc))
+    await _audit(app, person, "failure.decided", f"run {run_id} failure #{failure_id}",
+                 verdict=verdict)  # fmt: skip
     return await _page(request, run_id, person, message=f"Recorded: {verdict}.")
 
 

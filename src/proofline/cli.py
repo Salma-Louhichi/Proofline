@@ -612,6 +612,7 @@ def orgs_set_role(
 ) -> None:
     """Change any member's role, owners included, or remove them. Keeps one owner."""
     from proofline import tenancy
+    from proofline import audit
     from proofline.storage.accounts import ROLES, AccountError
     from proofline.wiring import build_app
 
@@ -633,6 +634,9 @@ def orgs_set_role(
                     raise AccountError(f"{email} is not a member of {found.name}.")
                 new_role = None if role == "remove" else next(r for r in ROLES if r == role)
                 await state.accounts.set_role(found.id, member.id, new_role, operator=True)
+                await audit.record(
+                    state.repo, found.id, "operator", "member.role_changed", email, after=role
+                )
                 console.print(f"{email}: {role} in {found.name}")
         finally:
             await state.close()

@@ -125,6 +125,6 @@ they depend on.
 
 - [x] **QA 10** Cost and usage per organization: monthly budget cap and run quota
 - [ ] Stripe plans and usage billing
-- [ ] **QA 11** Audit log export (CSV, JSON): who approved what, and when
+- [x] **QA 11** Audit log export (CSV, JSON): who approved what, and when
 - [ ] Retention settings, a data processing agreement, EU hosting as a selling point
 - [ ] Pricing page, security page, demo request form, public documentation

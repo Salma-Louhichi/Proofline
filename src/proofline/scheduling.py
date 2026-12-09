@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import or_, select, update
 
-from proofline import projects, tenancy
+from proofline import audit, projects, tenancy
 from proofline.orchestrator.runconfig import RunOptions
 from proofline.storage.models import Organization, Project
 
@@ -85,5 +85,7 @@ async def start_due(app: App, now: datetime | None = None) -> list[str]:
                 log.exception("scheduled run for %s not started", project.id)
                 continue
             await app.repo.record(run.id, "scheduled", slot=slot.isoformat())
+            await audit.record(app.repo, org.id, "schedule", "run.started", f"run {run.id}",
+                               project=project.slug, slot=slot.isoformat())  # fmt: skip
             started.append(run.id)
     return started

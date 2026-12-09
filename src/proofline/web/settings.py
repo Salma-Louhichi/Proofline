@@ -3,8 +3,9 @@ invitations, API keys."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
@@ -12,6 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
 from proofline import (
+    audit,
     domains,
     importers,
     mailer,
@@ -49,6 +51,14 @@ def render(
 @router.get("", include_in_schema=False)
 async def settings_home() -> Response:
     return RedirectResponse("/settings/projects", status_code=303)
+
+
+async def _audit(
+    request: Request, person: Viewer, action: str, target: str, **detail: object
+) -> None:
+    if person.org is not None:
+        await audit.record(app_of(request).repo, person.org.id, audit.actor_of(person), action,
+                           target, **detail)  # fmt: skip
 
 
 # -- members -----------------------------------------------------------------------
@@ -93,6 +103,7 @@ async def invite(
     except AccountError as exc:
         return await _members_page(request, person, 400, error=str(exc))
     letter = _letter(request, person, invitation.email, invitation.role)
+    await _audit(request, person, "member.invited", invitation.email, role=invitation.role)
     if mailer.configured(app.settings):
         try:
             await mailer.send_invite(app.settings, letter)
@@ -150,6 +161,9 @@ async def change_member(
         await accounts.set_role(person.org.id, user_id, new_role)
     except AccountError as exc:
         return await _members_page(request, person, 400, error=str(exc))
+    member = await accounts.get_user(user_id)
+    await _audit(request, person, "member.removed" if new_role is None else "member.role_changed",
+                 member.email if member else user_id, before=current, after=new_role)  # fmt: skip
     if user_id == person.user.id and new_role is None:
         return RedirectResponse("/review", status_code=303)
     return await _members_page(request, person, message="Member updated.")
@@ -167,7 +181,71 @@ async def revoke_invitation(request: Request, invitation_id: int) -> Response:
     person = await require(request, "manage", post=True)
     assert person.org is not None
     await app_of(request).accounts.revoke_invitation(person.org.id, invitation_id)
+    await _audit(request, person, "member.invitation_withdrawn", f"invitation #{invitation_id}")
     return await _members_page(request, person, message="Invitation withdrawn.")
+
+
+# -- audit log ------------------------------------------------------------------------
+
+
+def _day(value: str | None, *, end: bool = False) -> datetime | None:
+    """A YYYY-MM-DD from the filter form, as the start (or the end) of that UTC day."""
+    if not value:
+        return None
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC)
+    except ValueError as exc:
+        raise HTTPException(422, "dates are YYYY-MM-DD") from exc
+    return day + timedelta(days=1) if end else day
+
+
+@router.get("/audit", response_class=HTMLResponse)
+async def audit_page(
+    request: Request,
+    action: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> Response:
+    """Who did what, and when: the latest 200 entries, filtered."""
+    person = await require(request, "manage")
+    assert person.org is not None
+    events = await audit.entries(
+        app_of(request).repo, person.org.id, since=_day(since), until=_day(until, end=True),
+        action=(action or "").strip() or None, limit=200,
+    )  # fmt: skip
+    query = urlencode({k: v for k, v in {"action": action, "since": since,
+                                         "until": until}.items() if v})  # fmt: skip
+    return render(
+        request, "settings_audit.html", person, section="settings", tab="audit", events=events,
+        filters={"action": action or "", "since": since or "", "until": until or ""},
+        query=query,
+    )  # fmt: skip
+
+
+@router.get("/audit/export")
+async def audit_export(
+    request: Request,
+    format: str = "csv",
+    action: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> Response:
+    """The whole log for the range, as CSV or JSON, for compliance and archives."""
+    person = await require(request, "manage")
+    assert person.org is not None
+    if format not in ("csv", "json"):
+        raise HTTPException(422, "format is csv or json")
+    events = await audit.entries(
+        app_of(request).repo, person.org.id, since=_day(since), until=_day(until, end=True),
+        action=(action or "").strip() or None,
+    )  # fmt: skip
+    await _audit(request, person, "audit.exported", format, entries=len(events))
+    stamp = utcnow().strftime("%Y%m%d")
+    name = f"proofline-audit-{person.org.slug}-{stamp}.{format}"
+    body = audit.to_csv(events) if format == "csv" else audit.to_json(events)
+    media = "text/csv; charset=utf-8" if format == "csv" else "application/json"
+    return Response(body, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
 
 
 # -- usage and plan --------------------------------------------------------------------
@@ -215,6 +293,7 @@ async def set_cap(request: Request, cap: Annotated[str, Form(max_length=12)] = "
         if value is None
         else (f"Monthly model budget capped at ${value:.2f}.")
     )
+    await _audit(request, person, "usage.cap_set", "monthly model budget", cap=value)
     return await _usage_page(request, person, message=message)
 
 
@@ -263,6 +342,7 @@ async def save_notifications(
     app = app_of(request)
     if kind == "none":
         await app.accounts.set_notify(person.org.id, None, None)
+        await _audit(request, person, "notifications.off", "chat")
         return await _notify_page(request, person, message="Messages turned off.")
     try:
         checked = notify.check_webhook(kind, url)
@@ -270,6 +350,7 @@ async def save_notifications(
     except (notify.NotifyError, SealingError) as exc:
         return await _notify_page(request, person, 400, error=str(exc))
     await app.accounts.set_notify(person.org.id, checked, sealed)
+    await _audit(request, person, "notifications.set", checked)
     if not test:
         return await _notify_page(
             request, person, message=f"Saved. Runs will message your {checked.title()} channel."
@@ -325,6 +406,7 @@ async def create_key(request: Request, name: Annotated[str, Form(max_length=60)]
         )
     except AccountError as exc:
         return await _keys_page(request, person, 400, error=str(exc))
+    await _audit(request, person, "api_key.created", name)
     return await _keys_page(request, person, new_key=key, secret=secret)
 
 
@@ -333,6 +415,7 @@ async def revoke_key(request: Request, key_id: str) -> Response:
     person = await require(request, "manage", post=True)
     assert person.org is not None
     await app_of(request).accounts.revoke_api_key(person.org.id, key_id)
+    await _audit(request, person, "api_key.revoked", key_id)
     return await _keys_page(request, person, message="Key revoked. Requests with it now fail.")
 
 
@@ -489,6 +572,7 @@ async def create_project(
         )
     except (projects.ProjectError, AccountError) as exc:
         return _new_form(request, person, 400, error=str(exc), value=value)
+    await _audit(request, person, "project.created", project.slug, base_url=project.base_url)
     return RedirectResponse(f"/settings/projects/{project.slug}?created=1", status_code=303)
 
 
@@ -504,6 +588,7 @@ async def add_sample_project(request: Request) -> Response:
         )
     except projects.ProjectError as exc:
         return _new_form(request, person, 404, error=str(exc), value={"test_env": False})
+    await _audit(request, person, "project.sample_added", project.slug)
     return RedirectResponse(f"/settings/projects/{project.slug}?created=1", status_code=303)
 
 
@@ -588,6 +673,9 @@ async def verify_project(request: Request, slug: str) -> Response:
     )
     project = await _project_or_404(request, person, slug)
     how = "DNS record" if found.method == "dns" else "file on the site"
+    await _audit(
+        request, person, "project.verified", project.slug, host=found.host, method=found.method
+    )
     return await _project_page(
         request, person, project, message=f"{found.host} is verified (through the {how})."
     )
@@ -621,6 +709,7 @@ async def edit_project(
         fields |= {"verified_at": None, "verified_host": None, "verified_by": None}
     await app_of(request).accounts.update_project(project.org_id, project.id, **fields)
     project = await _project_or_404(request, person, slug)
+    await _audit(request, person, "project.edited", project.slug, base_url=project.base_url)
     return await _project_page(request, person, project, message="Project saved.")
 
 
@@ -660,6 +749,8 @@ async def project_access(
     except SealingError as exc:
         return await _project_page(request, person, project, 409, error=str(exc))
     updated = await _project_or_404(request, person, slug)
+    action = "project.access_set" if access else "project.access_removed"
+    await _audit(request, person, action, project.slug, mode=access.mode if access else None)
     message = (
         "Test access removed: tests sign in by themselves, from the stories' test data."
         if access is None
@@ -702,6 +793,7 @@ async def project_tracker(
         "jira": f"filed in Jira ({values['project_key']})",
         "linear": "filed in Linear",
     }
+    await _audit(request, person, "project.tracker_set", project.slug, kind=config.kind)
     return await _project_page(
         request, person, updated, message=f"Approved bugs are now {where[config.kind]}."
     )
@@ -732,6 +824,9 @@ async def project_schedule(
         when = "every day" if schedule == "daily" else "every weekday"
         message = f"{project.name} now runs {when} at {hour:02d}:00 UTC."
     updated = await _project_or_404(request, person, slug)
+    await _audit(
+        request, person, "project.schedule_set", project.slug, schedule=schedule, hour=hour
+    )
     return await _project_page(request, person, updated, message=message)
 
 
@@ -740,6 +835,7 @@ async def delete_project(request: Request, slug: str) -> Response:
     person = await require(request, "manage", post=True)
     project = await _project_or_404(request, person, slug)
     await app_of(request).accounts.delete_project(project.org_id, project.id)
+    await _audit(request, person, "project.deleted", project.slug)
     return RedirectResponse("/settings/projects", status_code=303)
 
 
@@ -764,4 +860,5 @@ async def start_project_run(
         )
     except (PolicyViolation, UnknownModelPriceError) as exc:
         return await _project_page(request, person, project, 409, error=str(exc))
+    await _audit(request, person, "run.started", f"run {run.id}", project=project.slug)
     return RedirectResponse(f"/review/{run.id}", status_code=303)

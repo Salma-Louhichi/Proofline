@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- An audit log per organization (Settings → Audit log): sign-ins, members,
+  keys, projects, runs and every decision, with who and when; filtered by
+  action and dates; exported as CSV or JSON. Append-only in the database.
 - Plans and monthly usage limits per organization (Settings → Usage): runs
   and a model budget per calendar month, a number of projects (the sample
   does not count), and an owner's lower budget cap. Over a limit, a run is
