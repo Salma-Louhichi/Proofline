@@ -96,6 +96,10 @@ cannot reach: approved reports stay *approved, not filed*, with the reason on
 the report, and can be downloaded. The GitHub Action works, since it calls
 Proofline inbound.
 
+**Chat messages.** Slack and Teams webhooks are on the internet too; on this
+deployment a message that cannot be sent is noted on the run (`notify_failed`)
+and changes nothing else.
+
 **Invitation emails.** The apps cannot reach a mail server, so on Azure the
 members page prepares each invitation for the inviter to send from their own
 mail (*Open in my email*). With egress to an SMTP provider, set the

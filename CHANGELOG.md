@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Slack or Microsoft Teams messages (Settings → Notifications): when bug
+  reports wait for review, a plan waits for approval, or a run fails or
+  finishes, with a button to the run. One sealed webhook per organization,
+  only the services' own hosts, with a test message on saving.
 - Approved bugs filed in each project's own tracker: GitHub Issues (and the
   test pull request), Jira (a Bug, Atlassian document format) or Linear (an
   issue in the team). Tokens are sealed per project. When the tracker cannot

@@ -1,0 +1,26 @@
+{% extends "_settings.html" %}
+{% block title %}Notifications · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block heading %}Notifications{% endblock %}
+{% block sub %}A message in your team's chat when bug reports wait for review, a plan waits for approval, or a run fails or finishes.{% endblock %}
+{% block panel %}
+<section class="block" aria-labelledby="chat">
+  <div class="block-head"><h2 id="chat">Chat</h2><span class="status {{ 'pass' if kind else 'wait' }}">{{ {"slack": "Slack", "teams": "Microsoft Teams"}.get(kind, "off") }}</span></div>
+  <form class="card form-grid" method="post" action="/settings/notifications">
+    <fieldset class="modes">
+      <legend class="visually-hidden">Where messages go</legend>
+      <label class="check"><input type="radio" name="kind" value="none"{% if not kind %} checked{% endif %}><span><strong>No messages.</strong></span></label>
+      <label class="check"><input type="radio" name="kind" value="slack"{% if kind == "slack" %} checked{% endif %}><span><strong>Slack.</strong> Create an incoming webhook for a channel (Slack app → Incoming Webhooks).</span></label>
+      <label class="check"><input type="radio" name="kind" value="teams"{% if kind == "teams" %} checked{% endif %}><span><strong>Microsoft Teams.</strong> In the channel: Workflows → "Post to a channel when a webhook request is received".</span></label>
+    </fieldset>
+    <div class="field">
+      <label for="n-url">Webhook address</label>
+      <input class="input mono" id="n-url" name="url" type="password" autocomplete="off" maxlength="1000" placeholder="{{ 'stored: paste a new one to replace it' if kind else 'https://hooks.slack.com/services/…' }}">
+      <span class="hint">Stored encrypted. Only Slack's and Microsoft's own webhook hosts are accepted. Proofline must be able to reach them over the internet.</span>
+    </div>
+    <div class="actions">
+      <button class="btn" type="submit">{{ icon("bell") }}<span>Save</span></button>
+      <button class="btn ghost" type="submit" name="test" value="true">Save and send a test message</button>
+    </div>
+  </form>
+</section>
+{% endblock %}
