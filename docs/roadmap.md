@@ -106,7 +106,7 @@ they depend on.
 - [x] **QA 3** Evidence on every report: the real request and response, the replay and the reruns, written by code
 - [x] **QA 8** Test access per project: a test account or token given once, used by every test
 - [ ] Setup wizard: from spec to first run in about 10 minutes, including stories imported from other tools
-- [ ] **QA 9** CI status: the GitHub Action starts a run on a pull request or deploy, reports a check and comments
+- [x] **QA 9** CI status: the GitHub Action starts a run on a pull request or deploy, reports a check and comments
 - [ ] Stories imported from Jira, Linear and GitHub Issues
 - [ ] Approved bugs filed in Jira, Linear or GitHub, per project
 - [ ] Slack or Teams messages: a run finished, reports waiting for review
