@@ -3,22 +3,26 @@ invitations, API keys."""
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
-from proofline import domains, importers, mailer, projects
+from proofline import domains, importers, mailer, notify, projects
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import TrackerConfig
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions
-from proofline.sealing import SealingError
+from proofline.sealing import SealingError, seal, unseal
 from proofline.storage.accounts import ASSIGNABLE, ROLES, AccountError, Role, slugify
 from proofline.storage.models import Project, utcnow
 from proofline.web.auth import Viewer, app_of, require
+
+if TYPE_CHECKING:
+    from proofline.wiring import App
 
 router = APIRouter(prefix="/settings", include_in_schema=False)
 
@@ -154,6 +158,79 @@ async def revoke_invitation(request: Request, invitation_id: int) -> Response:
     assert person.org is not None
     await app_of(request).accounts.revoke_invitation(person.org.id, invitation_id)
     return await _members_page(request, person, message="Invitation withdrawn.")
+
+
+# -- notifications ------------------------------------------------------------------
+
+
+async def _notify_page(
+    request: Request, person: Viewer, status_code: int = 200, **extra: Any
+) -> Response:
+    assert person.org is not None
+    org = await app_of(request).accounts.get_org(person.org.id)
+    return render(
+        request,
+        "settings_notifications.html",
+        person,
+        status_code=status_code,
+        section="settings",
+        tab="notifications",
+        kind=org.notify_kind if org else None,
+        **extra,
+    )
+
+
+async def _stored_webhook(app: App, org_id: str) -> str:
+    org = await app.accounts.get_org(org_id)
+    if org is None or not org.notify_sealed:
+        raise notify.NotifyError("No webhook is stored.")
+    return unseal(app.settings, org.notify_sealed, org_id=org_id)
+
+
+@router.get("/notifications", response_class=HTMLResponse)
+async def notifications(request: Request) -> Response:
+    return await _notify_page(request, await require(request, "manage"))
+
+
+@router.post("/notifications", response_class=HTMLResponse)
+async def save_notifications(
+    request: Request,
+    kind: Annotated[str, Form(max_length=10)],
+    url: Annotated[str, Form(max_length=1000)] = "",
+    test: Annotated[bool, Form()] = False,
+) -> Response:
+    """Where run messages go: a Slack or Teams incoming webhook, sealed."""
+    person = await require(request, "manage", post=True)
+    assert person.org is not None
+    app = app_of(request)
+    if kind == "none":
+        await app.accounts.set_notify(person.org.id, None, None)
+        return await _notify_page(request, person, message="Messages turned off.")
+    try:
+        checked = notify.check_webhook(kind, url)
+        sealed = seal(app.settings, url.strip(), org_id=person.org.id)
+    except (notify.NotifyError, SealingError) as exc:
+        return await _notify_page(request, person, 400, error=str(exc))
+    await app.accounts.set_notify(person.org.id, checked, sealed)
+    if not test:
+        return await _notify_page(
+            request, person, message=f"Saved. Runs will message your {checked.title()} channel."
+        )
+    sample = notify.Message(
+        f"Proofline is connected to {person.org.name}",
+        "You will get a message when bug reports wait for review or a run fails.",
+        (app.settings.public_url or str(request.base_url)).rstrip("/") + "/review",
+        "Open Proofline",
+    )
+    try:
+        # The stored webhook, read back: the test proves what was saved works.
+        await notify.send(checked, await _stored_webhook(app, person.org.id), sample)
+    except (httpx.HTTPError, notify.NotifyError, SealingError) as exc:
+        return await _notify_page(
+            request, person, 502,
+            error=f"Saved, but the test message failed: {type(exc).__name__}: {exc}"[:300],
+        )  # fmt: skip
+    return await _notify_page(request, person, message="Saved, and a test message was sent.")
 
 
 # -- API keys ----------------------------------------------------------------------

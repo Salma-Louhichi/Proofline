@@ -16,11 +16,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx
 import yaml
 from mcp import StdioServerParameters
 from mcp.shared.exceptions import MCPError
 
-from proofline import tenancy
+from proofline import notify, tenancy
 from proofline.agents.author import AuthoredTests, author_tests, repair_test
 from proofline.agents.base import AgentError
 from proofline.agents.explorer import TOOL_NAMES as EXPLORER_TOOLS
@@ -50,9 +51,9 @@ from proofline.rag.store import JsonFileStore
 from proofline.report import ReportData, case_id_of, failures, render
 from proofline.runner.models import CaseResult, Outcome, SandboxResult, is_safe_node
 from proofline.runner.network import RunNetworks, network_name
-from proofline.sealing import unseal
+from proofline.sealing import SealingError, unseal
 from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
-from proofline.storage.models import Project, utcnow
+from proofline.storage.models import Organization, Project, utcnow
 from proofline.telemetry import tracer
 from proofline.triage import contract, evidence
 from proofline.triage.rules import RERUNS, from_message, from_reruns
@@ -281,8 +282,11 @@ class Engine:
         with tenancy.acting_for(org), tracer().start_as_current_span("run") as span:
             span.set_attribute("proofline.org_id", org)
             span.set_attribute("proofline.run_id", run_id)
+            before = (await self.repo.get_run(run_id)).state
             try:
                 run = await self._drive(run_id)
+                if run.state != before and run.state in notify.WORTH_A_MESSAGE:
+                    await self._notify(run)
             finally:
                 # Stopped, finished or waiting for a human: nothing runs until the
                 # next drive, which builds the network again.
@@ -397,6 +401,26 @@ class Engine:
         stories = StorySet.load(Path(run.config["stories"]))
         openapi = condense_openapi(load_openapi(Path(run.config["openapi"])))
         return _Inputs(stories, openapi)
+
+    async def _notify(self, run: Run) -> None:
+        """Tell the organization's chat; a message that fails is noted, nothing more."""
+        if self.settings is None:
+            return
+        async with self.repo.session() as s:
+            org = await s.get(Organization, run.org_id)
+        if org is None or not org.notify_sealed or org.notify_kind not in ("slack", "teams"):
+            return
+        bugs = len(await self.repo.bug_reports(run.id))
+        message = notify.message_for(run, org.name, self.settings.public_url or "", bugs)
+        if message is None:
+            return
+        try:
+            url = unseal(self.settings, org.notify_sealed, org_id=org.id)
+            await notify.send(notify.check_webhook(org.notify_kind, url), url, message)
+        except (httpx.HTTPError, notify.NotifyError, SealingError) as exc:
+            await self.repo.record(
+                run.id, "notify_failed", error=f"{type(exc).__name__}: {exc}"[:300]
+            )
 
     async def _tracker_token(self, run: Run) -> str | None:
         """The project's tracker token, opened only to hand to tracker-mcp."""

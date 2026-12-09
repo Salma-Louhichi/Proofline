@@ -90,6 +90,14 @@ class Accounts:
             s.add(Membership(org_id=org.id, user_id=owner_id, role="owner"))
         return org
 
+    async def set_notify(self, org_id: str, kind: str | None, sealed: str | None) -> None:
+        async with self.repo.session() as s:
+            await s.execute(
+                update(Organization)
+                .where(Organization.id == org_id)
+                .values(notify_kind=kind, notify_sealed=sealed)
+            )
+
     async def get_org(self, org_id: str) -> Organization | None:
         async with self.repo.session() as s:
             return await s.get(Organization, org_id)

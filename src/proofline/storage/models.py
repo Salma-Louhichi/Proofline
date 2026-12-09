@@ -69,6 +69,9 @@ class Organization(Base):
     slug: Mapped[str] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # Slack or Teams incoming webhook (notify.py), the address sealed.
+    notify_kind: Mapped[str | None] = mapped_column(String(10), default=None)
+    notify_sealed: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class User(Base):
