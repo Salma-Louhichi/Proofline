@@ -41,6 +41,15 @@ class AuthoredTests(BaseModel):
     notes: str = ""
 
 
+SIGNED_IN = (
+    "This project has test access configured. The sandbox also provides `auth_api`, an "
+    "httpx.Client already signed in as the project's test account (same base URL as "
+    "`api`). Use `auth_api` for every request that needs a signed-in user. Do not call "
+    "the login endpoint yourself and do not invent credentials; use `api` only for "
+    "requests that must be anonymous."
+)
+
+
 async def author_tests(
     *,
     client: LLMClient,
@@ -51,6 +60,7 @@ async def author_tests(
     test_data: str,
     tools: Sequence[Tool],
     sitemap_text: str | None = None,
+    signed_in: bool = False,
 ) -> AgentResult[AuthoredTests]:
     """API tests by default; UI tests (Playwright, page objects) when a site map is given."""
     unknown = {t.spec.name for t in tools} - TOOL_NAMES
@@ -61,13 +71,16 @@ async def author_tests(
         else quote("openapi", openapi_text)
     )  # fmt: skip
     user = "\n\n".join(
-        [
+        part
+        for part in [
             quote("test data", test_data),
             quote("user story", story_text),
             context,
             quote("test cases", json.dumps([c.model_dump() for c in cases], indent=1)),
+            SIGNED_IN if signed_in and sitemap_text is None else "",
             "Write the tests for these cases now.",
         ]
+        if part
     )
     return await run_agent(
         name="author-ui" if sitemap_text is not None else "author",

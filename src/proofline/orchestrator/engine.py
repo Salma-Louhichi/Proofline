@@ -43,6 +43,7 @@ from proofline.llm.pricing import PriceTable
 from proofline.llm.types import Usage
 from proofline.mcp_client import ServerSource, call_tool, mcp_tools, stdio_server
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
+from proofline.projects import open_access
 from proofline.rag.chunks import Chunk, build_chunks, corpus_key
 from proofline.rag.search import HybridSearch
 from proofline.rag.store import JsonFileStore
@@ -56,6 +57,7 @@ from proofline.triage import contract, evidence
 from proofline.triage.rules import RERUNS, from_message, from_reruns
 
 if TYPE_CHECKING:
+    from proofline.config import Settings
     from proofline.guardrails.targets import TargetRegistry
     from proofline.rag.embeddings import Embedder
     from proofline.rag.store import VectorStore
@@ -77,7 +79,14 @@ _SANDBOX_STATES = frozenset(
 
 class ToolServers(Protocol):
     def runner(
-        self, *, run: Run, mode: str, workspace: Path, artifacts: Path, target: Target
+        self,
+        *,
+        run: Run,
+        mode: str,
+        workspace: Path,
+        artifacts: Path,
+        target: Target,
+        access: str | None = None,
     ) -> ServerSource: ...
 
     def specs(self, *, run: Run) -> ServerSource: ...
@@ -174,11 +183,19 @@ class StdioToolServers:
         return StdioServerParameters(command=command[0], args=command[1:])
 
     def runner(
-        self, *, run: Run, mode: str, workspace: Path, artifacts: Path, target: Target
+        self,
+        *,
+        run: Run,
+        mode: str,
+        workspace: Path,
+        artifacts: Path,
+        target: Target,
+        access: str | None = None,
     ) -> ServerSource:
         return stdio_server(
             "proofline.mcp_servers.runner",
             {
+                **({"PROOFLINE_MCP_ACCESS": access} if access else {}),
                 "PROOFLINE_MCP_MODE": mode,
                 "PROOFLINE_MCP_WORKSPACE": str(workspace),
                 "PROOFLINE_MCP_ARTIFACTS": str(artifacts),
@@ -232,7 +249,9 @@ class Engine:
         vector_store: VectorStore | None = None,
         prices: PriceTable | None = None,
         networks: RunNetworks | None = None,
+        settings: Settings | None = None,
     ) -> None:
+        self.settings = settings  # opens sealed test credentials (sealing.py)
         self.networks = networks
         self.embedder = embedder
         self.vector_store = vector_store
@@ -370,6 +389,15 @@ class Engine:
         stories = StorySet.load(Path(run.config["stories"]))
         openapi = condense_openapi(load_openapi(Path(run.config["openapi"])))
         return _Inputs(stories, openapi)
+
+    async def _access(self, run: Run) -> str | None:
+        """The project's test credentials, opened only to hand to the executor."""
+        if not run.config.get("access") or run.project_id is None or self.settings is None:
+            return None
+        async with self.repo.session() as s:
+            project = await s.get(Project, run.project_id)
+        access = open_access(self.settings, project) if project is not None else None
+        return access.model_dump_json() if access is not None else None
 
     def _contract(self, run: Run) -> dict[str, Any]:
         """The full OpenAPI document (not the condensed one the agents read)."""
@@ -620,6 +648,7 @@ class Engine:
                     test_data=test_data,
                     tools=[*runner_tools, *spec_tools],
                     sitemap_text=sitemap_text,
+                    signed_in=bool(run.config.get("access")),
                 )
         except AgentError as exc:
             await self.repo.save_story(run.id, key, files={}, case_ids={}, error=str(exc))
@@ -654,6 +683,7 @@ class Engine:
             workspace=suite,
             artifacts=self.run_dir(run) / "artifacts" / label,
             target=self._target(run),
+            access=await self._access(run),
         )
         with tracer().start_as_current_span("sandbox.run") as span:
             span.set_attribute("proofline.batch", label)

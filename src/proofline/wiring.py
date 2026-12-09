@@ -141,6 +141,7 @@ async def build_app(settings: Settings | None = None, *, migrate: bool = True) -
     engine = Engine(
         repo=repo,
         registry=registry,
+        settings=settings,
         runs_dir=settings.runs_dir,
         llm_factory=llm_factory(settings),
         servers=StdioToolServers(

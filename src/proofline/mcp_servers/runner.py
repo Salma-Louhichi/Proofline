@@ -81,6 +81,7 @@ def build_server(
     run_id: str,
     settings: Settings,
     sandbox: SandboxFn | None = None,
+    access: str | None = None,
 ) -> MCPServer:
     server = MCPServer(
         "proofline-runner",
@@ -104,6 +105,7 @@ def build_server(
             run_id=f"{run_id}-{workspace.name}-{mode[0]}{batches:03d}",
             pytest_args=args,
             select=select or [],
+            access=access,
         )
         if sandbox is not None:
             return await sandbox(request)
@@ -193,6 +195,7 @@ def main() -> None:  # pragma: no cover - exercised through the stdio integratio
         target=target,
         run_id=env["PROOFLINE_MCP_RUN_ID"],
         settings=settings,
+        access=env.get("PROOFLINE_MCP_ACCESS"),
     )
     asyncio.run(server.run_stdio_async())
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import time
 import uuid
 from pathlib import Path
@@ -53,6 +54,9 @@ class SandboxRequest(BaseModel):
     select: list[str] = Field(
         default_factory=list, description="Run only these pytest node ids (default: everything)."
     )
+    # The project's test credentials (JSON), for the auth_api fixture. Never logged,
+    # never on a command line: docker reads it from its own environment.
+    access: str | None = Field(default=None, repr=False, exclude=True)
 
     @field_validator("select")
     @classmethod
@@ -61,6 +65,9 @@ class SandboxRequest(BaseModel):
         if bad:
             raise ValueError(f"not a plain pytest node id: {bad[0]!r}")
         return nodes
+
+
+ACCESS_ENV = "PROOFLINE_ACCESS"
 
 
 def container_name(run_id: str) -> str:
@@ -97,6 +104,8 @@ def build_docker_command(request: SandboxRequest, docker: str = "docker") -> lis
     ]  # fmt: skip
     for key, value in env.items():
         command += ["--env", f"{key}={value}"]
+    if request.access:
+        command += ["--env", ACCESS_ENV]  # the value comes from docker's environment
     command += [
         request.image,
         f"--timeout={limits.per_test_timeout_s}",
@@ -135,6 +144,7 @@ async def run_in_sandbox(request: SandboxRequest, docker: str = "docker") -> San
         *build_docker_command(request, docker),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
+        env={**os.environ, ACCESS_ENV: request.access} if request.access else None,
     )
     assert proc.stdout is not None
     reader = asyncio.create_task(proc.stdout.read())

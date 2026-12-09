@@ -560,6 +560,10 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .sample p { color: var(--ink-2); font-size: 14px; max-width: 60ch; }
 .or { margin: 0 0 24px; font-size: 13px; color: var(--ink-3); }
 
+/* -- test access ------------------------------------------------------------ */
+.access .modes { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.access textarea { min-height: 72px; }
+
 /* -- invitation email ------------------------------------------------------ */
 .letter { margin-top: 16px; }
 .letter-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }

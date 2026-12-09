@@ -46,6 +46,7 @@ ALLOWED_HOSTS_ENV = "PROOFLINE_ALLOWED_HOSTS"
 VIOLATIONS_FILE_ENV = "PROOFLINE_VIOLATIONS_FILE"
 BASE_URL_ENV = "TARGET_BASE_URL"
 READ_ONLY_ENV = "PROOFLINE_READ_ONLY"
+ACCESS_ENV = "PROOFLINE_ACCESS"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -383,4 +384,63 @@ def api(target_url: str, request: pytest.FixtureRequest) -> Iterator[httpx.Clien
     if os.environ.get(READ_ONLY_ENV) == "1":
         hooks["request"].insert(0, read_only_hook())
     with httpx.Client(base_url=target_url, timeout=10.0, event_hooks=hooks) as client:
+        yield client
+
+
+# -- signed-in requests (the project's test access) ------------------------------------
+
+
+def _dig(data: Any, path: str) -> Any:
+    for part in path.split("."):
+        data = data.get(part) if isinstance(data, dict) else None
+    return data
+
+
+@pytest.fixture(scope="session")
+def _access_header(target_url: str) -> tuple[str, str]:
+    """Sign in once per batch, as the project's test account."""
+    import httpx
+
+    raw = os.environ.get(ACCESS_ENV)
+    if not raw:
+        pytest.skip("this project has no test access configured (Settings → the project)")
+    access = json.loads(raw)
+    name = access.get("header_name") or "Authorization"
+    if access["mode"] == "header":
+        return name, access["header_value"]
+    with httpx.Client(base_url=target_url, timeout=10.0) as client:
+        response = client.post(access["login_path"], json=json.loads(access["login_body"]))
+    if response.status_code >= 400:
+        pytest.fail(
+            f"Proofline sandbox: signing in with the project's test access failed: "
+            f"POST {access['login_path']} answered {response.status_code}",
+            pytrace=False,
+        )
+    try:
+        token = _dig(response.json(), access.get("token_field") or "access_token")
+    except ValueError:
+        token = None
+    if not isinstance(token, str) or not token:
+        pytest.fail(
+            f"Proofline sandbox: the sign-in answer has no '{access.get('token_field')}' field",
+            pytrace=False,
+        )
+    scheme = (access.get("scheme") or "").strip()
+    return name, f"{scheme} {token}".strip()
+
+
+@pytest.fixture
+def auth_api(
+    target_url: str, request: pytest.FixtureRequest, _access_header: tuple[str, str]
+) -> Iterator[httpx.Client]:
+    """Like ``api``, signed in as the project's test account."""
+    import httpx
+
+    hooks = recorder(request.node)
+    if os.environ.get(READ_ONLY_ENV) == "1":
+        hooks["request"].insert(0, read_only_hook())
+    name, value = _access_header
+    with httpx.Client(
+        base_url=target_url, timeout=10.0, event_hooks=hooks, headers={name: value}
+    ) as client:
         yield client

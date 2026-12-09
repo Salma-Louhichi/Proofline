@@ -159,6 +159,10 @@ class Project(Base):
     verified_at: Mapped[datetime | None] = mapped_column(default=None)
     verified_host: Mapped[str | None] = mapped_column(String(253), default=None)
     verified_by: Mapped[str | None] = mapped_column(String(16), default=None)  # dns | http
+    # How tests sign in (sealing.py: encrypted, bound to the organization), and its
+    # mode in clear ("header" | "login") so pages can say so without decrypting.
+    access_sealed: Mapped[str | None] = mapped_column(Text, default=None)
+    access_mode: Mapped[str | None] = mapped_column(String(10), default=None)
     created_by: Mapped[str | None] = mapped_column(String(32), default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
