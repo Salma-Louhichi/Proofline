@@ -611,8 +611,7 @@ def orgs_set_role(
     role: Annotated[str, typer.Argument(help="owner, admin, reviewer, viewer, or remove.")],
 ) -> None:
     """Change any member's role, owners included, or remove them. Keeps one owner."""
-    from proofline import tenancy
-    from proofline import audit
+    from proofline import audit, tenancy
     from proofline.storage.accounts import ROLES, AccountError
     from proofline.wiring import build_app
 
