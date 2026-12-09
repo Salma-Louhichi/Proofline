@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 Role = Literal["owner", "admin", "reviewer", "viewer"]
 ROLES: tuple[Role, ...] = ("owner", "admin", "reviewer", "viewer")
+# What an owner may give someone from inside the app. The owner role is fixed to
+# whoever created the organization; only the operator changes it (`proofline orgs`).
+ASSIGNABLE: tuple[Role, ...] = ("reviewer", "viewer")
 SESSION_TTL = timedelta(hours=12)
 API_KEY_PREFIX = "pl_"
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -116,13 +119,25 @@ class Accounts:
             )
             return [(user, role) for user, role in rows]
 
-    async def set_role(self, org_id: str, user_id: str, role: Role | None) -> None:
-        """Change a member's role, or remove them (role None). An organization always
-        keeps at least one owner."""
+    async def set_role(
+        self, org_id: str, user_id: str, role: Role | None, *, operator: bool = False
+    ) -> None:
+        """Change a member's role, or remove them (role None).
+
+        From the app, only reviewer and viewer are given, and an owner is neither
+        changed nor removed. The operator (``operator=True``, the CLI) may do both,
+        and an organization still always keeps at least one owner."""
         async with self.repo.session() as s:
             membership = await s.get(Membership, (org_id, user_id), with_for_update=True)
             if membership is None:
                 raise AccountError("No such member.")
+            if not operator:
+                if membership.role == "owner":
+                    raise AccountError(
+                        "The owner stays the owner. Only the Proofline operator can change that."
+                    )
+                if role is not None and role not in ASSIGNABLE:
+                    raise AccountError("Members can be reviewers or viewers.")
             if membership.role == "owner" and role != "owner":
                 owners = await s.scalar(
                     select(func.count())
@@ -164,8 +179,8 @@ class Accounts:
         email = email.strip().lower()
         if "@" not in email or len(email) > 254:
             raise AccountError("Enter a valid email address.")
-        if role not in ROLES:
-            raise AccountError("Unknown role.")
+        if role not in ASSIGNABLE:
+            raise AccountError("Invite people as reviewers or viewers.")
         async with self.repo.session() as s:
             member = await s.scalar(
                 select(Membership.user_id)

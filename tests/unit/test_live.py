@@ -113,3 +113,89 @@ async def test_a_sample_project_follows_the_deployments_address(state: App, idp:
         assert target.url in page.text
         assert "http://shoplite:9999" not in page.text
         assert "sample app, verified" in page.text
+
+
+async def test_a_finished_run_can_be_downloaded(
+    repo: Repository, repo_root: Path, tmp_path: Path, idp: FakeIdP
+) -> None:
+    import io
+    import zipfile
+
+    registry = TargetRegistry.load(repo_root / "targets.yaml")
+    run_id = await new_run(repo, registry)
+    engine = make_engine_for(
+        repo, registry, tmp_path, ScriptedLLM([PLAN, *[author] * 20]), FakeSandbox()
+    )
+    run = await engine.drive(run_id)
+    assert run.report
+    (tmp_path / "web").mkdir()
+    async with sso_app(tmp_path / "web", repo_root, idp) as app:
+        app.repo = repo  # the run above, seen through the web app (default organization)
+        async with web_client(app) as client:
+            await client.post(
+                "/review/login", data={"name": "Ada", "token": "root-token"}, headers=SAME
+            )
+            report = await client.get(f"/review/{run_id}/download/report.md")
+            assert report.status_code == 200
+            assert report.headers["content-disposition"].startswith("attachment;")
+            assert report.text == run.report
+            bundle = await client.get(f"/review/{run_id}/download/run.zip")
+            names = zipfile.ZipFile(io.BytesIO(bundle.content)).namelist()
+            root = f"proofline-{run_id}"
+            assert f"{root}/report.md" in names
+            assert f"{root}/results.json" in names
+            assert any(n.startswith(f"{root}/tests/") for n in names)
+            assert all(".." not in n for n in names)
+            page = await client.get(f"/review/{run_id}")
+            assert f"/review/{run_id}/download/run.zip" in page.text
+            missing = await client.get(f"/review/{run_id}/download/bugs/999.md")
+            assert missing.status_code == 404
+
+
+async def test_explore_that_did_not_happen_is_shown_as_skipped(
+    repo: Repository, repo_root: Path, tmp_path: Path
+) -> None:
+    registry = TargetRegistry.load(repo_root / "targets.yaml")
+    run_id = await new_run(repo, registry, explore=False)
+    engine = make_engine_for(
+        repo, registry, tmp_path, ScriptedLLM([PLAN, *[author] * 20]), FakeSandbox()
+    )
+    done = await live_state(repo, await engine.drive(run_id))
+    explore = next(s for s in done.steps if s.key == "explore")
+    assert explore.status == "skipped"
+    assert explore.seconds is None
+
+
+async def test_with_a_mail_server_the_invitation_is_emailed(
+    state: App, idp: FakeIdP, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from proofline import mailer
+
+    sent: list[mailer.Invite] = []
+
+    async def deliver(settings: object, invite: mailer.Invite) -> None:
+        sent.append(invite)
+
+    state.settings.smtp_host = "smtp.example.com"
+    state.settings.smtp_from = "Proofline <noreply@example.com>"
+    monkeypatch.setattr(mailer, "send_invite", deliver)
+    async with web_client(state) as client:
+        await new_org(client, idp, "owner@acme.test", "Acme")
+        page = await client.post(
+            "/settings/members/invite", data={"email": "rev@acme.test", "role": "viewer"},
+            headers=SAME,
+        )  # fmt: skip
+        assert "Invitation emailed to rev@acme.test" in page.text
+        assert sent[0].to == "rev@acme.test"
+        assert "as a viewer" in sent[0].body
+
+        async def broken(settings: object, invite: mailer.Invite) -> None:
+            raise mailer.MailError("ConnectionRefusedError: no route")
+
+        monkeypatch.setattr(mailer, "send_invite", broken)
+        failed = await client.post(
+            "/settings/members/invite", data={"email": "two@acme.test", "role": "viewer"},
+            headers=SAME,
+        )  # fmt: skip
+        assert "could not be sent" in failed.text
+        assert "mailto:two%40acme.test" in failed.text

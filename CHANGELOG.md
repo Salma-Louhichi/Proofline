@@ -70,6 +70,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Roles: invitations offer reviewer or viewer only; the owner cannot be changed
+  or removed from the app, and nobody changes their own role. The operator
+  changes owners with `proofline orgs set-role`.
 - The sample project on Azure pointed at `http://shoplite:8000` (the docker
   compose address), so every test timed out: the API now reads the Azure
   targets file like the worker, and sample projects follow the deployment's
@@ -85,6 +88,13 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Invitations are emailed when a mail server is configured (`PROOFLINE_SMTP_*`);
+  otherwise the members page shows the email ready to send (*Open in my email*).
+- Runs can be downloaded: the report, each bug report, or everything as a zip
+  (report, bug reports, generated tests, results, plan). Bug reports filed by
+  the built-in tracker no longer show a `file://` link.
+- The run timeline is horizontal; exploration that did not happen shows as
+  skipped. The guide's team and CI section is clearer, with the new roles.
 - The run page no longer redraws every 5 seconds: it polls a small status
   endpoint, shows a countdown ring, and redraws only when something changed.
   A *Happening now* card explains the current stage in plain words, and a

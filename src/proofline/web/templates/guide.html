@@ -111,8 +111,8 @@
       <div>
         <h3>User stories, in YAML</h3>
         <p>What users must be able to do, and the exact rules. Concrete numbers and status codes make better tests. A real example from the sample shop:</p>
-        <div class="snippet">
-          <button type="button" class="btn ghost sm copy" data-copy="ex-stories">{{ icon("copy") }}<span>Copy</span></button>
+        <div class="snippet titled">
+          <div class="snippet-bar"><span class="mono">stories.yaml</span><button type="button" class="btn ghost sm" data-copy="ex-stories">{{ icon("copy") }}<span>Copy</span></button></div>
 <pre id="ex-stories">app: ShopLite
 test_data:
   users:
@@ -179,22 +179,30 @@ stories:
 </section>
 
 <section class="block" aria-labelledby="g-team">
-  <div class="block-head"><h2 id="g-team">Your team and your CI</h2></div>
+  <div class="block-head"><h2 id="g-team">Your team and your CI</h2><p>Proofline works best when it is part of your routine</p></div>
   <div class="pair">
-    <div class="card">
-      <h3>{{ icon("users") }}<span>Invite people</span></h3>
-      <p>In Settings → Members. A <em>viewer</em> reads; a <em>reviewer</em> also starts runs and approves reports; an <em>admin</em> or <em>owner</em> also manages members, projects and API keys. An organization always keeps an owner.</p>
+    <div class="card feature">
+      <span class="feature-icon" aria-hidden="true">{{ icon("users") }}</span>
+      <h3>Invite your team</h3>
+      <p>From <a href="/settings/members">Settings → Members</a>. Each person signs in with their own company account, so every approval carries a real name.</p>
+      <ul class="roles">
+        <li><strong>Owner</strong><span>Created the organization. Manages projects, members and keys. Cannot be removed from inside the app.</span></li>
+        <li><strong>Reviewer</strong><span>Starts runs, approves or rejects plans and bug reports.</span></li>
+        <li><strong>Viewer</strong><span>Reads runs and reports. Decides nothing.</span></li>
+      </ul>
     </div>
-    <div class="card">
-      <h3>{{ icon("file-code") }}<span>Run from CI</span></h3>
-      <p>Create a key in Settings → API keys, then start a run from your pipeline:</p>
-      <div class="snippet">
-        <button type="button" class="btn ghost sm copy" data-copy="ex-ci">{{ icon("copy") }}<span>Copy</span></button>
+    <div class="card feature">
+      <span class="feature-icon" aria-hidden="true">{{ icon("file-code") }}</span>
+      <h3>Run on every deploy</h3>
+      <p>Create a key in <a href="/settings/api-keys">Settings → API keys</a> and store it as a secret in your CI. After each deploy to staging, your pipeline starts a run:</p>
+      <div class="snippet titled">
+        <div class="snippet-bar"><span class="mono">shell</span><button type="button" class="btn ghost sm" data-copy="ex-ci">{{ icon("copy") }}<span>Copy</span></button></div>
 <pre id="ex-ci">curl -X POST {{ base_url }}/api/runs \
-  -H "Authorization: Bearer pl_..." \
+  -H "Authorization: Bearer $PROOFLINE_KEY" \
   -H "Content-Type: application/json" \
   -d '{"project": "your-project-slug"}'</pre>
       </div>
+      <p class="hint">The answer contains the run id; <code>GET /api/runs/&lt;id&gt;</code> tells your pipeline when it is done.</p>
     </div>
   </div>
 </section>

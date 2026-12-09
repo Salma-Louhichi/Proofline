@@ -45,6 +45,7 @@ from proofline.storage.repo import RunNotFoundError
 from proofline.web import live, onboarding
 from proofline.web.auth import Viewer, app_of, require, viewer
 from proofline.web.auth import router as auth_router
+from proofline.web.downloads import router as downloads_router
 from proofline.web.settings import router as settings_router
 
 if TYPE_CHECKING:
@@ -398,6 +399,7 @@ def install(api: FastAPI) -> None:
     api.include_router(site)
     api.include_router(auth_router)
     api.include_router(settings_router)
+    api.include_router(downloads_router)
     api.include_router(router)
     api.mount("/static", static, name="static")
 

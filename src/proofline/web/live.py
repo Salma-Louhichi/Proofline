@@ -117,6 +117,13 @@ async def live_state(repo: Repository, run: Run, *, now: datetime | None = None)
         elif index < last_reached:
             step.status = "skipped"
         steps.append(step)
+    # Exploration that did not happen (no UI tests, or no browser here) is skipped,
+    # not "done in 0s".
+    explored = [e.detail.get("explored") for e in events if e.to_state == S.AUTHORING]
+    if explored and explored[0] is False:
+        for step in steps:
+            if step.key == "explore":
+                step.status, step.seconds = "skipped", None
     # Optional gates only show when they happen.
     steps = [s for s in steps if not (s.key == "review" and s.status in ("todo", "skipped"))]
 

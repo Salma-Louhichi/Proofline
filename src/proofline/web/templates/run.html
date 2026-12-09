@@ -26,7 +26,18 @@
     </div>
     {% endif %}
   </div>
-  {% if items %}<p class="progress" aria-label="Decisions"><span class="mono num">{{ decided }} of {{ items }}</span> decided</p>{% endif %}
+  <div class="head-side">
+    {% if items %}<p class="progress" aria-label="Decisions"><span class="mono num">{{ decided }} of {{ items }}</span> decided</p>{% endif %}
+    {% if run.report %}
+    <details class="help downloads">
+      <summary>{{ icon("download") }}<span>Download</span></summary>
+      <div class="help-menu">
+        <a href="/review/{{ run.id }}/download/run.zip" download>{{ icon("box") }}<span>Everything (.zip)<small>report, bug reports, tests, results</small></span></a>
+        <a href="/review/{{ run.id }}/download/report.md" download>{{ icon("file-code") }}<span>Run report (.md)</span></a>
+      </div>
+    </details>
+    {% endif %}
+  </div>
 </div>
 
 {% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}
@@ -37,12 +48,14 @@
     <p class="kicker">{% if live.finished %}Result{% elif live.parked %}Waiting for you{% else %}Happening now{% endif %}</p>
     <h2 id="now-title">{{ live.headline }}</h2>
     <p>{{ live.detail }}</p>
+    {% set current = live.steps|selectattr("status", "equalto", "now")|first %}
+    {% if current %}<p class="stage-about"><strong>{{ current.label }}:</strong> {{ current.about }}</p>{% endif %}
   </div>
   <ol class="timeline" aria-label="Stages of this run">
     {% for step in live.steps %}
     <li class="{{ step.status }}"{% if step.status == "now" %} aria-current="step"{% endif %}>
       <span class="pin" aria-hidden="true">{% if step.status == "done" %}{{ icon("check") }}{% endif %}</span>
-      <span class="what"><strong>{{ step.label }}</strong><span class="about">{{ step.about }}</span></span>
+      <strong title="{{ step.about }}">{{ step.label }}</strong>
       <span class="took mono">{% if step.status == "skipped" %}skipped{% elif step.seconds is not none %}{{ step.seconds|duration }}{% endif %}</span>
     </li>
     {% endfor %}
@@ -142,7 +155,7 @@
 {% if run.report %}
 <section class="block" aria-labelledby="report">
   <details class="report-box">
-    <summary><h2 id="report">Run report</h2><span class="count">report.md</span></summary>
+    <summary><h2 id="report">Run report</h2><a class="btn ghost sm" href="/review/{{ run.id }}/download/report.md" download>{{ icon("download") }}<span>report.md</span></a></summary>
     <pre class="markdown report">{{ run.report }}</pre>
   </details>
 </section>

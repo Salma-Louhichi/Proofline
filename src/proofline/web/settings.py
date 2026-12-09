@@ -9,11 +9,11 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from proofline import domains, projects
+from proofline import domains, mailer, projects
 from proofline.guardrails import PolicyViolation
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions
-from proofline.storage.accounts import ROLES, AccountError, Role, slugify
+from proofline.storage.accounts import ASSIGNABLE, ROLES, AccountError, Role, slugify
 from proofline.storage.models import Project, utcnow
 from proofline.web.auth import Viewer, app_of, require
 
@@ -25,7 +25,7 @@ def render(
 ) -> Response:
     from proofline.web.routes import templates
 
-    context = {"viewer": person, "reviewer": person.name, "roles": ROLES, **extra}
+    context = {"viewer": person, "reviewer": person.name, "roles": ASSIGNABLE, **extra}
     return templates.TemplateResponse(request, name, context, status_code=status_code)
 
 
@@ -42,6 +42,7 @@ async def _members_page(
 ) -> Response:
     accounts = app_of(request).accounts
     assert person.org is not None
+    invitations = await accounts.invitations(person.org.id)
     return render(
         request,
         "settings_members.html",
@@ -50,7 +51,8 @@ async def _members_page(
         section="settings",
         tab="members",
         members=await accounts.members(person.org.id),
-        invitations=await accounts.invitations(person.org.id),
+        invitations=[(i, _letter(request, person, i.email, i.role)) for i in invitations],
+        emails_sent=mailer.configured(app_of(request).settings),
         **extra,
     )
 
@@ -68,17 +70,46 @@ async def invite(
 ) -> Response:
     person = await require(request, "manage", post=True)
     assert person.org is not None
-    if role == "owner" and person.role != "owner":
-        raise HTTPException(403, "only an owner can invite another owner")
+    app = app_of(request)
     try:
-        await app_of(request).accounts.invite(person.org.id, email, role, person.user.id)
+        invitation = await app.accounts.invite(person.org.id, email, role, person.user.id)
     except AccountError as exc:
         return await _members_page(request, person, 400, error=str(exc))
+    letter = _letter(request, person, invitation.email, invitation.role)
+    if mailer.configured(app.settings):
+        try:
+            await mailer.send_invite(app.settings, letter)
+        except mailer.MailError as exc:
+            return await _members_page(
+                request,
+                person,
+                error=f"The invitation is saved, but the email could not be sent ({exc}). "
+                "Send it yourself below.",
+                letter=letter,
+            )
+        return await _members_page(
+            request,
+            person,
+            message=f"Invitation emailed to {letter.to}. They join as {letter.role} when they "
+            "sign in with that address.",
+        )
     return await _members_page(
         request,
         person,
-        message=f"Invitation recorded. {email.strip().lower()} joins as {role} the next "
-        "time they sign in with that address.",
+        message=f"Invitation saved for {letter.to}. Send them the email below.",
+        letter=letter,
+    )
+
+
+def _letter(request: Request, person: Viewer, email: str, role: str) -> mailer.Invite:
+    assert person.org is not None
+    base = (app_of(request).settings.public_url or str(request.base_url)).rstrip("/")
+    return mailer.Invite(
+        to=email,
+        org=person.org.name,
+        role=role,
+        inviter=person.name,
+        sign_in_url=f"{base}/review/login",
     )
 
 
@@ -95,8 +126,8 @@ async def change_member(
     current = await accounts.role(person.org.id, user_id)
     if current is None:
         raise HTTPException(404, "no such member")
-    if person.role != "owner" and "owner" in (current, role):
-        raise HTTPException(403, "only an owner can change an owner")
+    if user_id == person.user.id:
+        raise HTTPException(403, "you cannot change your own role")
     new_role: Role | None = None if role == "remove" else _role(role)
     try:
         await accounts.set_role(person.org.id, user_id, new_role)

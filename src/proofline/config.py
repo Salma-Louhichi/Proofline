@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     # back through the browser. The deploy fetches it (ADR-015). No client secret needed.
     oidc_metadata: str | None = None
     token_sign_in: bool = True  # turn off in production once SSO works
+    # Invitation emails over SMTP (any provider: SendGrid, Mailgun, Office 365, Gmail).
+    # Without it, the app prepares the email for the inviter to send from their own mail.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str | None = None  # "Proofline <noreply@example.com>"
+    smtp_starttls: bool = True
     # Projects (customer apps) may not point at private or link-local addresses.
     allow_private_targets: bool = False
     worker_lease_s: float = 30.0
@@ -101,6 +109,10 @@ class Settings(BaseSettings):
         "oidc_client_id",
         "oidc_client_secret",
         "oidc_metadata",
+        "smtp_host",
+        "smtp_username",
+        "smtp_password",
+        "smtp_from",
         mode="before",
     )
     @classmethod

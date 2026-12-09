@@ -576,3 +576,84 @@ def bench_baseline(
     )
     save(result, settings.runs_dir / "baseline-schemathesis")
     console.print(result.markdown(), markup=False)
+
+
+orgs_app = typer.Typer(
+    help="Operator tools for organizations: the only way to change an owner.",
+    no_args_is_help=True,
+)
+app.add_typer(orgs_app, name="orgs")
+
+
+@orgs_app.command("members")
+def orgs_members(org: Annotated[str, typer.Argument(help="Organization id or slug.")]) -> None:
+    """List an organization's members and roles."""
+    from proofline import tenancy
+    from proofline.wiring import build_app
+
+    async def main() -> None:
+        state = await build_app(migrate=False)
+        try:
+            with tenancy.system():
+                found = await _org(state, org)
+                for user, role in await state.accounts.members(found.id):
+                    console.print(f"{role:9} {user.email}  ({user.name})")
+        finally:
+            await state.close()
+
+    asyncio.run(main())
+
+
+@orgs_app.command("set-role")
+def orgs_set_role(
+    org: Annotated[str, typer.Argument(help="Organization id or slug.")],
+    email: Annotated[str, typer.Argument(help="The member's email address.")],
+    role: Annotated[str, typer.Argument(help="owner, admin, reviewer, viewer, or remove.")],
+) -> None:
+    """Change any member's role, owners included, or remove them. Keeps one owner."""
+    from proofline import tenancy
+    from proofline.storage.accounts import ROLES, AccountError
+    from proofline.wiring import build_app
+
+    if role != "remove" and role not in ROLES:
+        console.print(f"[red]unknown role {role!r}[/red]")
+        raise typer.Exit(2)
+
+    async def main() -> None:
+        state = await build_app(migrate=False)
+        try:
+            with tenancy.system():
+                found = await _org(state, org)
+                member = next(
+                    (u for u, _ in await state.accounts.members(found.id)
+                     if u.email == email.strip().lower()),
+                    None,
+                )  # fmt: skip
+                if member is None:
+                    raise AccountError(f"{email} is not a member of {found.name}.")
+                new_role = None if role == "remove" else next(r for r in ROLES if r == role)
+                await state.accounts.set_role(found.id, member.id, new_role, operator=True)
+                console.print(f"{email}: {role} in {found.name}")
+        finally:
+            await state.close()
+
+    try:
+        asyncio.run(main())
+    except AccountError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+
+
+async def _org(state: Any, key: str) -> Any:
+    from sqlalchemy import or_, select
+
+    from proofline.storage.accounts import AccountError
+    from proofline.storage.models import Organization
+
+    async with state.repo.session() as s:
+        found = await s.scalar(
+            select(Organization).where(or_(Organization.id == key, Organization.slug == key))
+        )
+    if found is None:
+        raise AccountError(f"no organization {key!r}")
+    return found
