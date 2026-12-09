@@ -1,0 +1,78 @@
+{% extends "_app.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Dashboard · {{ project.name }} · Proofline{% endblock %}
+{% block crumbs %}<span class="sep" aria-hidden="true">/</span><a href="/settings/projects">Projects</a><span class="sep" aria-hidden="true">/</span><a href="/settings/projects/{{ project.slug }}">{{ project.name }}</a><span class="sep" aria-hidden="true">/</span><span class="here">Dashboard</span>{% endblock %}
+{% block content %}
+{% set G = geometry %}
+<div class="page-head">
+  <div>
+    <h1>{{ project.name }}</h1>
+    <p class="sub">The last {{ board.days }} days: {{ board.points|length }} run{{ "" if board.points|length == 1 else "s" }} with results.</p>
+  </div>
+  <a class="btn ghost" href="/settings/projects/{{ project.slug }}">{{ icon("arrow-left") }}<span>Project</span></a>
+</div>
+
+{% if not board.points %}
+<div class="empty"><strong>No results yet</strong>Start a run, or turn on a schedule on the project page; the dashboard fills in as runs finish.</div>
+{% else %}
+{% set latest = board.latest %}
+<dl class="tiles">
+  <div><dt>Acceptance criteria passing</dt><dd>{{ latest.criteria.passing }}<small> of {{ board.criteria_total }}</small></dd>
+    <p>{% if board.passing_change is not none %}{{ "+" if board.passing_change > 0 else "" }}{{ board.passing_change }} since the run before{% else %}first run{% endif %}</p></div>
+  <div><dt>Bugs caught</dt><dd>{{ board.caught }}</dd>
+    <p>{% if board.precision is not none %}{{ board.precision }}% of decided reports approved{% else %}none decided yet{% endif %}</p></div>
+  <div><dt>Time saved, estimated</dt><dd>{{ "%.0f"|format(board.hours_saved) }}<small> h</small></dd>
+    <p>see the assumptions below</p></div>
+  <div><dt>Cost</dt><dd>${{ "%.2f"|format(board.cost) }}</dd>
+    <p>${{ "%.2f"|format(board.cost / board.points|length) }} per run</p></div>
+</dl>
+
+<section class="block chart" aria-labelledby="c-criteria">
+  <div class="block-head"><h2 id="c-criteria">Acceptance criteria per run</h2></div>
+  <p class="legend">
+    <span class="key seg-passing"></span>{{ icon("check") }}passing
+    <span class="key seg-failing hatch-key"></span>{{ icon("x") }}failing (a product bug)
+    <span class="key seg-unclear"></span>unclear (a broken, flaky or blocked test)
+    <span class="key seg-untested"></span>untested
+  </p>
+  <svg class="plot" viewBox="0 0 {{ G.W }} {{ G.H }}" role="img" aria-labelledby="c-criteria">
+    <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" class="seg-failing"/><line x1="0" y1="0" x2="0" y2="6" class="hatch-line"/></pattern></defs>
+    {% for y in [0, 0.5, 1] %}<line class="grid" x1="{{ G.PAD }}" x2="{{ G.W }}" y1="{{ G.H - 8 - (G.H - 8) * y }}" y2="{{ G.H - 8 - (G.H - 8) * y }}"/>{% endfor %}
+    <text class="tick" x="0" y="12">100%</text><text class="tick" x="0" y="{{ G.H - 8 }}">0</text>
+    {% for m in board.stacked %}<rect class="seg-{{ m.kind }}" x="{{ m.x }}" y="{{ m.y }}" width="{{ m.w }}" height="{{ m.h }}" rx="2"{% if m.kind == "failing" %} fill="url(#hatch)"{% endif %}><title>{{ m.label }}</title></rect>{% endfor %}
+  </svg>
+</section>
+
+  <section class="block chart" aria-labelledby="c-pass">
+    <div class="block-head"><h2 id="c-pass">Tests passing</h2><span class="count">{{ "%.0f"|format(latest.pass_rate) }}% last run</span></div>
+    <svg class="plot" viewBox="0 0 {{ G.W }} {{ G.H }}" role="img" aria-labelledby="c-pass">
+      {% for y in [0, 0.5, 1] %}<line class="grid" x1="{{ G.PAD }}" x2="{{ G.W }}" y1="{{ G.H - 8 - (G.H - 16) * y }}" y2="{{ G.H - 8 - (G.H - 16) * y }}"/>{% endfor %}
+      <text class="tick" x="0" y="12">100%</text><text class="tick" x="0" y="{{ G.H - 8 }}">0</text>
+      <polyline class="trend" points="{{ board.line }}"/>
+      {% for d in board.dots %}<circle class="dot" cx="{{ d.x }}" cy="{{ d.y }}" r="4"><title>{{ d.label }}</title></circle><circle class="hit" cx="{{ d.x }}" cy="{{ d.y }}" r="12"><title>{{ d.label }}</title></circle>{% endfor %}
+    </svg>
+  </section>
+  <section class="block chart" aria-labelledby="c-cost">
+    <div class="block-head"><h2 id="c-cost">Cost per run</h2><span class="count">max ${{ "%.2f"|format(board.cost_max) }}</span></div>
+    <svg class="plot" viewBox="0 0 {{ G.W }} {{ G.H }}" role="img" aria-labelledby="c-cost">
+      <line class="grid" x1="{{ G.PAD }}" x2="{{ G.W }}" y1="{{ G.H }}" y2="{{ G.H }}"/>
+      {% for m in board.costs %}<rect class="cost" x="{{ m.x }}" y="{{ m.y }}" width="{{ m.w }}" height="{{ m.h }}" rx="2"><title>{{ m.label }}</title></rect>{% endfor %}
+    </svg>
+  </section>
+
+<section class="block" aria-labelledby="t-runs">
+  <div class="block-head"><h2 id="t-runs">The same, as a table</h2></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Run</th><th scope="col" class="n">Tests passed</th><th scope="col" class="n">Criteria passing</th><th scope="col" class="n">Failing</th><th scope="col" class="n">Untested</th><th scope="col" class="n">Reports</th><th scope="col" class="n">Approved</th><th scope="col" class="n">Cost</th></tr></thead>
+      <tbody>
+      {% for p in board.points|reverse %}
+        <tr><td><a class="mono" href="/review/{{ p.run_id }}">{{ p.when|when }}</a></td><td class="n">{{ p.passed }} / {{ p.total }}</td><td class="n">{{ p.criteria.passing }}</td><td class="n">{{ p.criteria.failing }}</td><td class="n">{{ p.criteria.untested }}</td><td class="n">{{ p.reports }}</td><td class="n">{{ p.approved }}</td><td class="n">${{ "%.2f"|format(p.cost) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">Time saved assumes a person needs {{ assumptions[0] }} minutes to write a test, {{ assumptions[1] }} minutes to run and check one by hand, and {{ assumptions[2] }} minutes to investigate a failure. Tests carried over from an earlier run are not counted as written again.</p>
+</section>
+{% endif %}
+{% endblock %}

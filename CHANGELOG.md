@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- A dashboard per project (last 30 days): criteria passing and the change,
+  bugs caught and the share of decided reports approved, estimated time saved
+  (with its assumptions shown), cost; charts of criteria per run, tests
+  passing and cost per run, each mark with a tooltip, failing hatched, and the
+  same numbers as a table.
 - Tests that adapt between runs: stories unchanged since the project's
   previous run (same text, criteria, test data and API document) keep that
   run's cases and tests; only new or changed stories are planned and written.

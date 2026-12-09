@@ -19,6 +19,7 @@ from proofline.orchestrator.runconfig import RunOptions
 from proofline.sealing import SealingError, seal, unseal
 from proofline.storage.accounts import ASSIGNABLE, ROLES, AccountError, Role, slugify
 from proofline.storage.models import Project, utcnow
+from proofline.web import dashboard
 from proofline.web.auth import Viewer, app_of, require
 
 if TYPE_CHECKING:
@@ -478,6 +479,20 @@ async def project_detail(request: Request, slug: str, created: bool = False) -> 
     elif created:
         message = "Project created. Prove you control its domain, then start a run."
     return await _project_page(request, person, project, message=message)
+
+
+@router.get("/projects/{slug}/dashboard", response_class=HTMLResponse)
+async def project_dashboard(request: Request, slug: str) -> Response:
+    """What the last 30 days of runs found, cost and saved."""
+    person = await require(request)
+    project = await _project_or_404(request, person, slug)
+    board = await dashboard.build(app_of(request).repo, project)
+    return render(
+        request, "dashboard.html", person, section="projects", project=project, board=board,
+        geometry={"W": dashboard.W, "H": dashboard.H, "PAD": dashboard.PAD},
+        assumptions=(dashboard.MINUTES_TO_WRITE, dashboard.MINUTES_TO_CHECK,
+                     dashboard.MINUTES_TO_INVESTIGATE),
+    )  # fmt: skip
 
 
 @router.post("/projects/{slug}/verify", response_class=HTMLResponse)
