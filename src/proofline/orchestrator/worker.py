@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import socket
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
     from proofline.orchestrator.engine import Engine
     from proofline.storage.repo import Repository
 
+log = logging.getLogger(__name__)
 Reaper = Callable[[str], Awaitable[int]]
 
 
@@ -44,7 +47,12 @@ class Worker:
         owner: str | None = None,
         lease_s: float = 30.0,
         poll_s: float = 2.0,
+        scheduler: Callable[[], Awaitable[object]] | None = None,
+        schedule_every_s: float = 60.0,
     ) -> None:
+        self.scheduler = scheduler
+        self.schedule_every_s = schedule_every_s
+        self._next_schedule = 0.0
         self.repo = repo
         self.engine = engine
         self.reaper = reaper
@@ -58,12 +66,24 @@ class Worker:
 
     async def run_forever(self) -> None:
         while not self._stopping.is_set():
+            await self._schedule()
             run = await self.repo.claim(self.owner, self.lease_s)
             if run is None:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._stopping.wait(), timeout=self.poll_s)
                 continue
             await self.drive_claimed(run.id)
+
+    async def _schedule(self) -> None:
+        """Start scheduled runs, about once a minute; a failure never stops the worker."""
+        now = time.monotonic()
+        if self.scheduler is None or now < self._next_schedule:
+            return
+        self._next_schedule = now + self.schedule_every_s
+        try:
+            await self.scheduler()
+        except Exception:
+            log.exception("scheduler failed")
 
     async def run_once(self, run_id: str | None = None) -> str | None:
         """Claim and drive one run (a specific one if given). Used by the CLI and tests."""

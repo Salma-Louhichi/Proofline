@@ -13,6 +13,14 @@ All notable changes are listed here. The format follows
   run's cases and tests; only new or changed stories are planned and written.
   Carried-over tests that break are repaired as usual, and the repaired files
   are what the next run inherits. *Write every test again* starts over.
+- Scheduled runs: every day or every weekday at an hour (UTC), per project.
+  The worker claims each slot with a conditional update, so several workers
+  start one run per slot, and downtime starts one catch-up run, not a backlog.
+- Known bugs: a product failure on the same criterion with the same signature
+  as an earlier run's report is linked to it, not reported again; the run page
+  lists them under "Already reported, still failing".
+- Flaky quarantine: a test judged flaky in 2 of the project's last 5 runs has
+  its failures counted as flaky at once, with no reruns and no model.
 - Runs compared per acceptance criterion with the previous run of the same
   project: newly failing, fixed, still failing, criteria gained or lost.
 - A coverage view on every run: each criterion passing, failing (a product

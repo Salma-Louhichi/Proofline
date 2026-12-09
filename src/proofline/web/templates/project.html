@@ -110,6 +110,24 @@
   </form>
 </section>
 
+<section class="block" aria-labelledby="schedule">
+  <div class="block-head"><h2 id="schedule">Schedule</h2><span class="status {{ 'pass' if project.schedule else 'wait' }}">{% if project.schedule %}{{ "every day" if project.schedule == "daily" else "weekdays" }} at {{ "%02d"|format(project.schedule_hour or 0) }}:00 UTC{% else %}off{% endif %}</span></div>
+  <form class="card actions schedule" method="post" action="/settings/projects/{{ project.slug }}/schedule">
+    <label class="visually-hidden" for="s-when">When</label>
+    <select class="input narrow" id="s-when" name="schedule">
+      <option value="off"{% if not project.schedule %} selected{% endif %}>Off</option>
+      <option value="daily"{% if project.schedule == "daily" %} selected{% endif %}>Every day</option>
+      <option value="weekdays"{% if project.schedule == "weekdays" %} selected{% endif %}>Every weekday</option>
+    </select>
+    <label for="s-hour">at</label>
+    <select class="input narrow" id="s-hour" name="hour">
+      {% for h in range(24) %}<option value="{{ h }}"{% if (project.schedule_hour if project.schedule_hour is not none else 2) == h %} selected{% endif %}>{{ "%02d"|format(h) }}:00 UTC</option>{% endfor %}
+    </select>
+    <button class="btn" type="submit">Save</button>
+    <span class="hint">{% if project.schedule and next_run %}Next run: {{ next_run|when }} UTC. {% endif %}A nightly run on your staging app catches what changed during the day. Unchanged stories keep their tests, so a quiet night costs little.</span>
+  </form>
+</section>
+
 {% set tr = project.tracker or {"kind": "local"} %}
 <section class="block" aria-labelledby="tracker">
   <div class="block-head"><h2 id="tracker">Where approved bugs go</h2><span class="status {{ 'pass' if tr.kind != 'local' else 'wait' }}">{{ {"local": "Proofline only", "github": "GitHub", "jira": "Jira", "linear": "Linear"}[tr.kind] }}</span></div>

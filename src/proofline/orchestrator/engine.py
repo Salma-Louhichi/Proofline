@@ -55,7 +55,7 @@ from proofline.sealing import SealingError, unseal
 from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_operations
 from proofline.storage.models import Organization, Project, utcnow
 from proofline.telemetry import tracer
-from proofline.triage import contract, evidence
+from proofline.triage import contract, evidence, memory
 from proofline.triage.rules import RERUNS, from_message, from_reruns
 
 if TYPE_CHECKING:
@@ -798,6 +798,20 @@ class Engine:
                     f"({rows[0].message or 'no answer'}). Check the project's base URL "
                     "and that the application is running."
                 )
+        quarantine = await memory.quarantined(self.repo, run)
+        for failure in rows:
+            if failure.status == "open" and memory.test_key(failure.node_id) in quarantine:
+                # Known flaky: no reruns and no model, and it does not count as a failure.
+                await self.repo.update_failure(
+                    failure.id,
+                    verdict="flaky",
+                    confidence=1.0,
+                    summary=f"quarantined: judged flaky in at least {memory.QUARANTINE_AFTER} "
+                    f"of the last {memory.WINDOW} runs",
+                    decided_by="quarantine",
+                    status="confirmed",
+                )
+        rows = await self.repo.failures(run.id)
         await self._rerun(run, [f for f in rows if f.status == "open" and not f.reruns], by_node)
         rows = await self.repo.failures(run.id)
 
@@ -837,9 +851,24 @@ class Engine:
                         failure.id, status="needs_human", summary=f"{failure.summary} ({doubt})"
                     )
                     continue
+                sig = memory.signature(found, failure.message)
+                criterion = self._criterion_of(run, found)
+                known = await memory.known_report(self.repo, run, criterion, sig)
+                if known is not None:
+                    # Reported by an earlier run: link to it, do not report it again.
+                    await self.repo.update_failure(
+                        failure.id,
+                        status="known",
+                        summary=f"{failure.summary} (already reported: #{known.id} "
+                        f'"{known.title}" in run {known.run_id}, {known.status})',
+                    )
+                    await self.repo.record(
+                        run.id, "known_bug", failure=failure.node_id, report=known.id
+                    )
+                    continue
                 if budget is None:
                     budget = self._budget(run)
-                await self._report_bug(run, failure, found, budget)
+                await self._report_bug(run, failure, found, budget, signature=sig)
         await self.repo.transition(run.id, RunState.REPORTING)
 
     async def _rerun(self, run: Run, need: list[Failure], by_node: dict[str, CaseResult]) -> None:
@@ -1001,8 +1030,23 @@ class Engine:
         result = await self._run_suite(run, suite, [case.pytest_node], label="repair-check")
         return next((c for c in result.cases if c.node_id == failure.node_id), None)
 
+    def _criterion_of(self, run: Run, case: CaseResult | None) -> str | None:
+        if case is None or not run.plan:
+            return None
+        case_id = case_id_of(case)
+        planned = next(
+            (c for c in TestPlan.model_validate(run.plan).cases if c.id == case_id), None
+        )
+        return planned.criterion_id if planned else None
+
     async def _report_bug(
-        self, run: Run, failure: Failure, case: CaseResult | None, budget: Budget
+        self,
+        run: Run,
+        failure: Failure,
+        case: CaseResult | None,
+        budget: Budget,
+        *,
+        signature: str | None = None,
     ) -> None:
         reports = await self.repo.bug_reports(run.id)
         if any(b.failure_id == failure.id for b in reports) or any(
@@ -1055,7 +1099,7 @@ class Engine:
             ).rstrip()
             + "\n"
             + proof,
-            attachments={"files": context.attachments},
+            attachments={"files": context.attachments, "signature": signature},
         )
 
     async def _report(self, run: Run) -> None:

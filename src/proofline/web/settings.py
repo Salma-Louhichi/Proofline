@@ -11,7 +11,7 @@ from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
-from proofline import domains, importers, mailer, notify, projects
+from proofline import domains, importers, mailer, notify, projects, scheduling
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import TrackerConfig
 from proofline.llm.pricing import UnknownModelPriceError
@@ -328,6 +328,7 @@ async def _project_page(
         verified=verified,
         sample=projects.is_sample(project),
         setup=setup if not runs and person.can_manage else None,
+        next_run=scheduling.next_slot(project.schedule or "", project.schedule_hour or 0, utcnow()),
         check=_verification(project),
         runs=runs,
         **extra,
@@ -615,6 +616,34 @@ async def project_tracker(
     return await _project_page(
         request, person, updated, message=f"Approved bugs are now {where[config.kind]}."
     )
+
+
+@router.post("/projects/{slug}/schedule", response_class=HTMLResponse)
+async def project_schedule(
+    request: Request,
+    slug: str,
+    schedule: Annotated[str, Form(max_length=10)],
+    hour: Annotated[int, Form(ge=0, le=23)] = 2,
+) -> Response:
+    """Run this project every day or every weekday at an hour (UTC)."""
+    person = await require(request, "manage", post=True)
+    project = await _project_or_404(request, person, slug)
+    accounts = app_of(request).accounts
+    if schedule not in (*scheduling.SCHEDULES, "off"):
+        raise HTTPException(422, "unknown schedule")
+    if schedule == "off":
+        await accounts.update_project(project.org_id, project.id, schedule=None)
+        message = "Scheduled runs turned off."
+    else:
+        # The first run is at the next slot, not right now.
+        await accounts.update_project(
+            project.org_id, project.id, schedule=schedule, schedule_hour=hour,
+            last_scheduled_at=utcnow(),
+        )  # fmt: skip
+        when = "every day" if schedule == "daily" else "every weekday"
+        message = f"{project.name} now runs {when} at {hour:02d}:00 UTC."
+    updated = await _project_or_404(request, person, slug)
+    return await _project_page(request, person, updated, message=message)
 
 
 @router.post("/projects/{slug}/delete")

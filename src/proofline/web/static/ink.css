@@ -580,6 +580,11 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .cov .t { display: inline-block; margin: 0 6px 4px 0; padding: 2px 8px; border-radius: 6px; font: 400 12px/1.5 var(--mono); background: var(--raised); }
 .cov .t.failed, .cov .t.error { color: var(--fail); }
 .cov .t.passed { color: var(--pass); }
+/* -- known bugs */
+.known { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--ink-2); display: grid; gap: 6px; }
+
+/* -- schedule */
+.schedule .hint { flex-basis: 100%; }
 
 /* -- story import ----------------------------------------------------------- */
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
