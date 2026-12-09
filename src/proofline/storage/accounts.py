@@ -90,6 +90,17 @@ class Accounts:
             s.add(Membership(org_id=org.id, user_id=owner_id, role="owner"))
         return org
 
+    async def set_usd_cap(self, org_id: str, cap: float | None) -> None:
+        async with self.repo.session() as s:
+            await s.execute(
+                update(Organization).where(Organization.id == org_id).values(usd_cap=cap)
+            )
+
+    async def set_plan(self, org_id: str, **fields: object) -> None:
+        """Plan and Stripe fields, from the billing webhook."""
+        async with self.repo.session() as s:
+            await s.execute(update(Organization).where(Organization.id == org_id).values(**fields))
+
     async def set_notify(self, org_id: str, kind: str | None, sealed: str | None) -> None:
         async with self.repo.session() as s:
             await s.execute(

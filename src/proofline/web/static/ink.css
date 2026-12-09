@@ -607,6 +607,16 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .legend .icon { width: 13px; height: 13px; margin-right: -6px; }
 .charts { margin-top: 0; }
 
+/* -- usage and plans --------------------------------------------------------- */
+.tiles.usage .meter { margin-top: 10px; }
+.meter span.near { background: var(--wait); }
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.plan { display: grid; gap: 10px; align-content: start; }
+.plan.current { border-color: var(--pass); }
+.plan .price { font: 500 26px/1 var(--mono); }
+.plan .price small { font: 400 13px var(--sans); color: var(--ink-3); }
+.plan ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); display: grid; gap: 4px; }
+
 /* -- story import ----------------------------------------------------------- */
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
 .import-row .file-label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }
@@ -716,6 +726,7 @@ html:not(.js) .snippet-bar .btn { display: none; }
   .decision .who-signs { flex-basis: 100%; }
   .terms, .pair { grid-template-columns: 1fr; }
   .deltas, .tiles { grid-template-columns: 1fr 1fr; }
+  .plans { grid-template-columns: 1fr; }
   .timeline { grid-auto-flow: row; grid-auto-columns: auto; gap: 10px; }
   .timeline li { grid-template-columns: 22px 1fr auto; justify-items: start; text-align: left; align-items: center; }
   .timeline li::before { display: none; }

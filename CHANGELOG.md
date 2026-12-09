@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Plans and monthly usage limits per organization (Settings → Usage): runs
+  and a model budget per calendar month, a number of projects (the sample
+  does not count), and an owner's lower budget cap. Over a limit, a run is
+  refused with the reason and the reset date; each run's cap is what is left
+  of the month's budget.
 - A dashboard per project (last 30 days): criteria passing and the change,
   bugs caught and the share of decided reports approved, estimated time saved
   (with its assumptions shown), cost; charts of criteria per run, tests

@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from proofline import usage
 from proofline.domains import host_of
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import Target, TrackerConfig
@@ -173,10 +174,13 @@ async def start_run(
             f"the domain of project '{project.slug}' is not verified; "
             "verify it in Settings → Projects first"
         )
+    remaining = await usage.check(repo, org)  # the month's runs and budget (QA 10)
     target = target_of(project, org)
     config = build_run_config(
         target, settings, options, inputs={"stories": project.stories, "openapi": project.openapi}
     )
+    if remaining is not None:
+        config["max_usd"] = round(min(config["max_usd"], remaining), 2)
     if project.access_mode:
         config["access"] = project.access_mode  # the mode only; the secret stays sealed
     if is_sample(project):

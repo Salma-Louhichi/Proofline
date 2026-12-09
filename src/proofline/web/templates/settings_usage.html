@@ -1,0 +1,42 @@
+{% extends "_settings.html" %}
+{% block title %}Usage · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block heading %}Usage and plan{% endblock %}
+{% block sub %}What {{ viewer.org.name }} used this month, and what the plan includes. Limits reset on {{ used.resets|when }} UTC.{% endblock %}
+{% block panel %}
+<dl class="tiles usage">
+  <div><dt>Plan</dt><dd>{{ used.plan.name }}</dd><p>{% if used.plan.price_usd %}${{ used.plan.price_usd }} a month{% else %}free{% endif %}{% if org.plan_status and org.plan_status != "active" %} · {{ org.plan_status }}{% endif %}</p></div>
+  <div><dt>Runs this month</dt><dd>{{ used.runs }}<small> of {{ used.plan.runs }}</small></dd>
+    <div class="meter" role="progressbar" aria-label="Runs used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ used.runs_percent }}"><span class="w-{{ used.runs_percent // 5 * 5 }}{% if used.runs_percent >= 90 %} near{% endif %}"></span></div></div>
+  <div><dt>Model budget this month</dt><dd>${{ "%.2f"|format(used.spent_usd) }}<small> of ${{ "%.2f"|format(used.cap_usd) }}</small></dd>
+    <div class="meter" role="progressbar" aria-label="Budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ used.usd_percent }}"><span class="w-{{ used.usd_percent // 5 * 5 }}{% if used.usd_percent >= 90 %} near{% endif %}"></span></div></div>
+  <div><dt>Projects</dt><dd>{{ used.plan.projects }}</dd><p>included, besides the sample</p></div>
+</dl>
+
+<section class="block" aria-labelledby="cap">
+  <div class="block-head"><h2 id="cap">Your own budget cap</h2></div>
+  <form class="card actions" method="post" action="/settings/usage/cap">
+    <label for="cap-usd">Stop runs when this month's model cost reaches $</label>
+    <input class="input narrow mono" id="cap-usd" name="cap" inputmode="decimal" value="{{ '%.2f'|format(org.usd_cap) if org.usd_cap is not none else '' }}" placeholder="{{ '%.2f'|format(used.plan.model_usd) }}">
+    <button class="btn" type="submit">Save</button>
+    <span class="hint">Below the plan's ${{ "%.2f"|format(used.plan.model_usd) }}; empty uses the plan's. Each run's own cap is what is left of the month.</span>
+  </form>
+</section>
+
+<section class="block" aria-labelledby="plans">
+  <div class="block-head"><h2 id="plans">Plans</h2><a class="quiet" href="/pricing">Compare plans</a></div>
+  <div class="plans">
+    {% for key, p in plans.items() %}
+    <div class="card plan{% if key == used.plan.key %} current{% endif %}">
+      <h3>{{ p.name }}</h3>
+      <p class="price">{% if p.price_usd %}${{ p.price_usd }}<small> / month</small>{% else %}Free{% endif %}</p>
+      <p class="quiet">{{ p.pitch }}</p>
+      <ul><li>{{ p.runs }} runs a month</li><li>${{ "%.0f"|format(p.model_usd) }} of model use included</li><li>{{ p.projects }} project{{ "" if p.projects == 1 else "s" }}</li></ul>
+      {% if key == used.plan.key %}<span class="status pass">your plan</span>
+      {% elif billing and billing.get(key) %}<a class="btn" href="{{ billing[key] }}">Choose {{ p.name }}</a>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if billing and billing.get("portal") %}<p class="hint"><a href="{{ billing.portal }}">Manage the subscription, invoices and payment method</a></p>{% endif %}
+</section>
+{% endblock %}
