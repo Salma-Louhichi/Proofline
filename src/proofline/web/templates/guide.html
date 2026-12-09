@@ -4,55 +4,116 @@
 {% block crumbs %}<span class="sep" aria-hidden="true">/</span><span class="here">Guide</span>{% endblock %}
 {% block content %}
 <article class="guide">
-<div class="page-head">
-  <div>
-    <h1>How Proofline works</h1>
-    <p class="sub">From your first project to a bug report you can trust, in about ten minutes of your time.</p>
-  </div>
-  {% if viewer and viewer.org and viewer.can_manage and sample %}
-  <form method="post" action="/settings/projects/sample">
-    <button class="btn" type="submit">{{ icon("target") }}<span>Try the sample app</span></button>
-  </form>
-  {% endif %}
-</div>
 
-<section class="block" aria-labelledby="g-what">
-  <h2 id="g-what">What it does</h2>
-  <p>You describe what your application should do, in user stories. Proofline's agents turn each requirement into tests, run them against your application in a locked-down sandbox, and sort out which failures are real bugs. Each bug comes with evidence and the requirement it breaks. Nothing is filed until a person on your team approves it.</p>
-</section>
+<header class="guide-hero" data-tour-name="guide">
+  <p class="kicker">Guide</p>
+  <h1>Proofline tests your application and only files what you approve</h1>
+  <p class="lede">You describe what your app must do. Agents turn every rule into tests, run them in a sealed sandbox, and draft a bug report for each real failure, with the evidence. You decide what gets filed.</p>
+  <div class="hero-actions">
+    {% if viewer and viewer.org and viewer.can_manage and sample %}
+    <form method="post" action="/settings/projects/sample">
+      <button class="btn lg" type="submit">{{ icon("target") }}<span>Try the sample shop</span></button>
+    </form>
+    {% elif not viewer %}
+    <a class="btn lg" href="/review/login?next=/review"><span>Sign in to start</span>{{ icon("arrow-right") }}</a>
+    {% endif %}
+    {% if viewer %}<button type="button" class="btn ghost lg" data-tour-start>{{ icon("compass") }}<span>Tour the app</span></button>{% endif %}
+  </div>
+  {% if progress %}
+  <div class="hero-progress" aria-label="Your progress">
+    <div class="meter" role="progressbar" aria-label="Getting started" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.percent }}"><span class="w-{{ progress.percent // 5 * 5 }}"></span></div>
+    <p>{{ progress.done }} of {{ progress.steps|length }} first steps done{% if progress.next %} · next: <a href="{{ progress.next.href }}">{{ progress.next.title|lower }}</a>{% endif %}{% if start_hidden %} · <button type="button" class="linkish" data-hide-start="shown">show the list on Reviews</button>{% endif %}</p>
+  </div>
+  {% endif %}
+</header>
 
 <section class="block" aria-labelledby="g-start">
-  <h2 id="g-start">Your first run, with the sample app</h2>
-  <ol class="walk">
-    <li><strong>Add the sample.</strong> {% if sample %}Click <em>Try the sample app</em> (above, or on <a href="/settings/projects/new">New project</a>).{% else %}This deployment has no sample app; follow “Your own application” below.{% endif %} It is ShopLite, a small online shop that runs next to Proofline, with its stories and API description already filled in.</li>
-    <li><strong>Start a run.</strong> On the project page, click <em>Start a run</em>. Tick <em>Review the plan first</em> if you want to see the planned tests before any are written.</li>
-    <li><strong>Watch it.</strong> The run page shows each stage as it happens: plan, explore, write, run, triage. A run of the sample takes a few minutes and stops at its cost limit.</li>
-    <li><strong>Review.</strong> When it finishes, <a href="/review">Reviews</a> lists the drafted bug reports. Read the evidence, edit if needed, then approve or reject.</li>
+  <div class="block-head"><h2 id="g-start">Your first result in four steps</h2><p>About ten minutes of your time</p></div>
+  <ol class="first-steps">
+    {% set done = {} %}
+    {% if progress %}{% for s in progress.steps %}{% set _ = done.update({s.key: s.done}) %}{% endfor %}{% endif %}
+    <li class="{{ 'done' if done.get('project') }}">
+      <span class="n">{% if done.get('project') %}{{ icon("check") }}{% else %}01{% endif %}</span>
+      <h3>Add an application</h3>
+      <p>One click adds the sample shop, already verified. Or describe your own app with user stories and its API document.</p>
+      <a href="/settings/projects/new">Add a project {{ icon("arrow-right") }}</a>
+    </li>
+    <li class="{{ 'done' if done.get('run') }}">
+      <span class="n">{% if done.get('run') %}{{ icon("check") }}{% else %}02{% endif %}</span>
+      <h3>Start a run</h3>
+      <p>On the project's page, click <em>Start a run</em>. Tick <em>Review the plan first</em> to approve the tests before any are written.</p>
+      <a href="/settings/projects">Your projects {{ icon("arrow-right") }}</a>
+    </li>
+    <li>
+      <span class="n">03</span>
+      <h3>Watch it work</h3>
+      <p>The run page shows each stage live: plan, explore, write, run, triage. It stops at its cost limit.</p>
+      <a href="#g-run">See the stages {{ icon("arrow-right") }}</a>
+    </li>
+    <li class="{{ 'done' if done.get('review') }}">
+      <span class="n">{% if done.get('review') %}{{ icon("check") }}{% else %}04{% endif %}</span>
+      <h3>Approve or reject</h3>
+      <p>Read each drafted bug report and its evidence, edit it if needed, then decide. Your approval is signed with your name.</p>
+      <a href="/review">Reviews {{ icon("arrow-right") }}</a>
+    </li>
   </ol>
 </section>
 
-<section class="block" aria-labelledby="g-words">
-  <h2 id="g-words">The words used here</h2>
-  <dl class="terms">
-    <dt>Organization</dt><dd>Your company or team. Its projects, runs and reports are invisible to every other organization.</dd>
-    <dt>Project</dt><dd>One application you want tested, for example your checkout API.</dd>
-    <dt>Base URL</dt><dd>Where that application runs, such as <code>https://staging.example.com</code>. Tests send their requests there.</dd>
-    <dt>Test environment</dt><dd>Tick it only for a disposable copy of your app. Then tests may create and delete data. Otherwise they may only read (GET, HEAD, OPTIONS).</dd>
-    <dt>User story</dt><dd>One thing a user wants to do, with an id like <code>US-01</code>.</dd>
-    <dt>Acceptance criterion</dt><dd>A precise, checkable rule inside a story, with an id like <code>AC-01.1</code>. Every criterion gets at least one test.</dd>
-    <dt>OpenAPI document</dt><dd>The machine-readable list of your API's endpoints and fields. Most frameworks publish it, often at <code>/openapi.json</code>.</dd>
-    <dt>Domain verification</dt><dd>Proof that you control the application, so nobody can point Proofline at someone else's site.</dd>
-    <dt>Run</dt><dd>One pass of the agents over a project: plan, explore, write, run, triage, report.</dd>
-    <dt>Approval</dt><dd>Your signed decision on a bug report. It records who approved it, and only then is the issue filed.</dd>
-  </dl>
+<section class="block" aria-labelledby="g-run" id="g-run">
+  <div class="block-head">
+    <h2>What happens during a run</h2>
+    <button type="button" class="btn ghost sm" data-stages-play>{{ icon("play") }}<span>Play the run</span></button>
+  </div>
+  <div class="stages" data-stages>
+    <div class="stage-rail" role="tablist" aria-label="Run stages">
+      {% for key, name in [("plan", "Plan"), ("explore", "Explore"), ("write", "Write"), ("run", "Run"), ("triage", "Triage"), ("approve", "Approve")] %}
+      <button type="button" role="tab" id="tab-{{ key }}" aria-controls="stage-{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}"><span class="dot" aria-hidden="true"></span><span>{{ name }}</span></button>
+      {% endfor %}
+    </div>
+    <div class="stage-panel" role="tabpanel" id="stage-plan" aria-labelledby="tab-plan">
+      <h3>The planner turns every rule into test cases</h3>
+      <p>Each acceptance criterion gets one or more test cases, ranked by risk, with the matching API operations found in your OpenAPI document. Code then checks that no criterion was missed.</p>
+      <p class="you">You can approve or edit the plan before anything is written.</p>
+    </div>
+    <div class="stage-panel" role="tabpanel" id="stage-explore" aria-labelledby="tab-explore" hidden>
+      <h3>A browser agent walks your interface</h3>
+      <p>It opens your app in a sandboxed browser and notes the real pages, buttons and labels, so interface tests click what a person would click.</p>
+      <p class="you">Skipped when every test is an API test.</p>
+    </div>
+    <div class="stage-panel" role="tabpanel" id="stage-write" aria-labelledby="tab-write" hidden>
+      <h3>Authors write real test code</h3>
+      <p>API tests in pytest and browser tests in Playwright, readable and kept in your repository if you approve them. The agents that write tests cannot run them.</p>
+      <p class="you">You get the tests too, not only the results.</p>
+    </div>
+    <div class="stage-panel" role="tabpanel" id="stage-run" aria-labelledby="tab-run" hidden>
+      <h3>Tests run in a sealed sandbox</h3>
+      <p>Each batch runs in a throwaway container that can reach your application and nothing else. Without the test-environment box ticked, it may only read.</p>
+      <p class="you">Your other systems and the internet stay out of reach.</p>
+    </div>
+    <div class="stage-panel" role="tabpanel" id="stage-triage" aria-labelledby="tab-triage" hidden>
+      <h3>Every failure is sorted, by code first</h3>
+      <p>A failing test is rerun three times before any model looks at it, so a flaky test is measured, not guessed. Then each failure is a product bug, a broken test (repaired), a flaky test or an environment problem.</p>
+      <p class="you">Only product bugs become reports.</p>
+    </div>
+    <div class="stage-panel" role="tabpanel" id="stage-approve" aria-labelledby="tab-approve" hidden>
+      <h3>You decide what is filed</h3>
+      <p>Each report has steps to reproduce, expected and actual results, evidence and the requirement it breaks. Approve, edit or reject it. Nothing reaches your tracker without a person's signed approval.</p>
+      <p class="you">Rejections are kept with their reasons.</p>
+    </div>
+  </div>
 </section>
 
 <section class="block" aria-labelledby="g-own">
-  <h2 id="g-own">Your own application</h2>
-  <p>On <a href="/settings/projects/new">New project</a>, give it a name and its base URL, then add two files.</p>
-  <h3>1. User stories (YAML)</h3>
-  <p>Write what users must be able to do, and the exact rules. Concrete numbers and status codes make better tests. A real example, from the sample shop:</p>
-  <div class="code plain"><pre>app: ShopLite
+  <div class="block-head"><h2 id="g-own">Bring your own application</h2><p>Three things on the New project page</p></div>
+  <div class="own">
+    <div class="own-step">
+      <span class="n">1</span>
+      <div>
+        <h3>User stories, in YAML</h3>
+        <p>What users must be able to do, and the exact rules. Concrete numbers and status codes make better tests. A real example from the sample shop:</p>
+        <div class="snippet">
+          <button type="button" class="btn ghost sm copy" data-copy="ex-stories">{{ icon("copy") }}<span>Copy</span></button>
+<pre id="ex-stories">app: ShopLite
 test_data:
   users:
     - { email: alice@shoplite.test, password: alice-pass-123, role: customer }
@@ -68,41 +129,74 @@ stories:
       - id: AC-01.2
         text: Registering an email that already exists, in any letter case, is rejected with 409.
       - id: AC-01.3
-        text: A password shorter than 8 characters is rejected with 422.</pre></div>
-  <p class="hint"><code>test_data</code> is optional: test accounts and fixed data the tests may use. Never put real customers' data here.</p>
-  <h3>2. OpenAPI document (JSON)</h3>
-  <p>Download it from your running app and upload the file. FastAPI serves it at <code>/openapi.json</code>, Spring with springdoc at <code>/v3/api-docs</code>, NestJS where you mounted Swagger, for example <code>/api-json</code>.</p>
-  <h3>3. Prove the domain is yours</h3>
-  <p>After you create the project, its page shows a value to publish in one of two places:</p>
-  <ul>
-    <li>a DNS TXT record named <code>_proofline.&lt;your host&gt;</code>, or</li>
-    <li>a file at <code>&lt;base URL&gt;/.well-known/proofline-verification.txt</code> containing the value.</li>
-  </ul>
-  <p>Click <em>Check now</em>. Changing the host later asks for the proof again.</p>
+        text: A password shorter than 8 characters is rejected with 422.</pre>
+        </div>
+        <p class="hint"><code>test_data</code> is optional: test accounts the tests may use. Never real customers' data.</p>
+      </div>
+    </div>
+    <div class="own-step">
+      <span class="n">2</span>
+      <div>
+        <h3>Your API document, in JSON</h3>
+        <p>Download the OpenAPI document from your running app and upload it.</p>
+        <dl class="where">
+          <dt>FastAPI</dt><dd><code>/openapi.json</code></dd>
+          <dt>Spring (springdoc)</dt><dd><code>/v3/api-docs</code></dd>
+          <dt>NestJS</dt><dd>where Swagger is mounted, e.g. <code>/api-json</code></dd>
+          <dt>ASP.NET</dt><dd><code>/swagger/v1/swagger.json</code></dd>
+        </dl>
+      </div>
+    </div>
+    <div class="own-step">
+      <span class="n">3</span>
+      <div>
+        <h3>Proof the app is yours</h3>
+        <p>After you create the project, its page shows a value. Publish it in one place, then click <em>Check now</em>:</p>
+        <ul>
+          <li>a DNS TXT record named <code>_proofline.&lt;your host&gt;</code>, or</li>
+          <li>a file at <code>&lt;base URL&gt;/.well-known/proofline-verification.txt</code>.</li>
+        </ul>
+        <p class="hint">Moving the project to another host asks for the proof again.</p>
+      </div>
+    </div>
+  </div>
 </section>
 
-<section class="block" aria-labelledby="g-run">
-  <h2 id="g-run">What happens during a run</h2>
-  <ol class="steps">
-    <li><span class="n">01</span><h3>Plan</h3><p>Each acceptance criterion becomes test cases, ranked by risk. Code checks that none is missed.</p></li>
-    <li><span class="n">02</span><h3>Explore</h3><p>A browser agent walks your UI and notes the real buttons and labels.</p></li>
-    <li><span class="n">03</span><h3>Write</h3><p>API tests and browser tests are written. The agents that write them cannot run them.</p></li>
-    <li><span class="n">04</span><h3>Run</h3><p>Tests run in a throwaway container that can reach your app and nothing else.</p></li>
-    <li><span class="n">05</span><h3>Triage</h3><p>Each failure is rerun three times, then sorted: product bug, broken test, flaky test or environment problem.</p></li>
-    <li><span class="n">06</span><h3>Approve</h3><p>Bug reports wait for you, with steps, expected and actual results, and evidence.</p></li>
-  </ol>
+<section class="block" aria-labelledby="g-words">
+  <div class="block-head"><h2 id="g-words">The words used here</h2><p>Open any of them</p></div>
+  <div class="terms">
+    <details><summary>Organization</summary><p>Your company or team. Its projects, runs and reports are invisible to every other organization, down to the database.</p></details>
+    <details><summary>Project</summary><p>One application you want tested, for example your checkout API.</p></details>
+    <details><summary>Base URL</summary><p>Where that application runs, such as <code>https://staging.example.com</code>. Tests send their requests there and nowhere else.</p></details>
+    <details><summary>Test environment</summary><p>Tick it only for a disposable copy of your app: tests may then create and delete data. Otherwise they may only read (GET, HEAD, OPTIONS).</p></details>
+    <details><summary>User story</summary><p>One thing a user wants to do, with an id like <code>US-01</code>.</p></details>
+    <details><summary>Acceptance criterion</summary><p>A precise, checkable rule inside a story, with an id like <code>AC-01.1</code>. Every criterion gets at least one test.</p></details>
+    <details><summary>OpenAPI document</summary><p>The machine-readable list of your API's endpoints and fields.</p></details>
+    <details><summary>Domain verification</summary><p>Proof that you control the application, so nobody can point Proofline at someone else's site.</p></details>
+    <details><summary>Run</summary><p>One pass of the agents over a project: plan, explore, write, run, triage, report.</p></details>
+    <details><summary>Approval</summary><p>Your signed decision on a bug report. It records who approved, and only then is the issue filed.</p></details>
+  </div>
 </section>
 
 <section class="block" aria-labelledby="g-team">
-  <h2 id="g-team">Your team and your CI</h2>
-  <ul>
-    <li><strong>Invite people</strong> in Settings → Members. Roles: <em>viewer</em> reads, <em>reviewer</em> also starts runs and approves reports, <em>admin</em> and <em>owner</em> also manage members, projects and API keys. An organization always keeps at least one owner.</li>
-    <li><strong>Run from CI</strong> with an API key from Settings → API keys:</li>
-  </ul>
-  <div class="code plain"><pre>curl -X POST {{ base_url }}/api/runs \
+  <div class="block-head"><h2 id="g-team">Your team and your CI</h2></div>
+  <div class="pair">
+    <div class="card">
+      <h3>{{ icon("users") }}<span>Invite people</span></h3>
+      <p>In Settings → Members. A <em>viewer</em> reads; a <em>reviewer</em> also starts runs and approves reports; an <em>admin</em> or <em>owner</em> also manages members, projects and API keys. An organization always keeps an owner.</p>
+    </div>
+    <div class="card">
+      <h3>{{ icon("file-code") }}<span>Run from CI</span></h3>
+      <p>Create a key in Settings → API keys, then start a run from your pipeline:</p>
+      <div class="snippet">
+        <button type="button" class="btn ghost sm copy" data-copy="ex-ci">{{ icon("copy") }}<span>Copy</span></button>
+<pre id="ex-ci">curl -X POST {{ base_url }}/api/runs \
   -H "Authorization: Bearer pl_..." \
   -H "Content-Type: application/json" \
-  -d '{"project": "your-project-slug"}'</pre></div>
+  -d '{"project": "your-project-slug"}'</pre>
+      </div>
+    </div>
+  </div>
 </section>
 </article>
 {% endblock %}

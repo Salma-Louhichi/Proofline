@@ -3,7 +3,7 @@
 {% block title %}New project · {{ viewer.org.name }} · Proofline{% endblock %}
 {% block crumbs %}<span class="sep" aria-hidden="true">/</span><a href="/settings/projects">Projects</a><span class="sep" aria-hidden="true">/</span><span class="here">New</span>{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="page-head" data-tour-name="new-project" data-tour-auto>
   <div>
     {% if welcome %}<p class="step">Step 2 of 3</p>{% endif %}
     <h1>Add an application to test</h1>
@@ -12,7 +12,7 @@
 </div>
 {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
 {% if sample %}
-<div class="card sample">
+<div class="card sample" data-tour="1" data-tour-title="The fastest way in" data-tour-text="One click adds ShopLite, a small online shop that runs next to Proofline. Everything below is filled in for you and its domain is already verified.">
   <div>
     <h2>First time? Start with the sample app</h2>
     <p>ShopLite is a small online shop that runs next to Proofline. Its user stories and API description are filled in and its domain is already verified, so you can start a run straight away and see what Proofline produces. <a href="/guide">Read the guide</a> for what each field below means.</p>
@@ -24,7 +24,7 @@
 <p class="or">or add your own application</p>
 {% endif %}
 <form class="form-grid" method="post" action="/settings/projects/new" enctype="multipart/form-data">
-  <div class="row">
+  <div class="row" data-tour="2" data-tour-title="Your application" data-tour-text="A name your team recognises, and the address where it runs. Tests send their requests to this base URL, and nowhere else.">
     <div class="field">
       <label for="p-name">Name</label>
       <input class="input" id="p-name" name="name" type="text" required maxlength="80" value="{{ value.name or '' }}" placeholder="Checkout service">
@@ -34,17 +34,17 @@
       <input class="input mono" id="p-url" name="base_url" type="url" required maxlength="300" value="{{ value.base_url or '' }}" placeholder="https://staging.example.com">
     </div>
   </div>
-  <label class="check">
+  <label class="check" data-tour="3" data-tour-title="Safe by default" data-tour-text="Leave this off for anything with real data: tests may then only read. Tick it for a disposable copy of your app, where tests may create and delete.">
     <input type="checkbox" name="test_env" value="true"{% if value.test_env %} checked{% endif %}>
     <span><strong>This is a disposable test environment.</strong> Tests may create, change and delete data. Leave it off for anything with real data: the sandbox then refuses every request except GET, HEAD and OPTIONS.</span>
   </label>
-  <div class="field">
+  <div class="field" data-tour="4" data-tour-title="What your app must do" data-tour-text="User stories with precise acceptance criteria, like &quot;a short password is rejected with 422&quot;. Every criterion gets at least one test. The guide has a full example.">
     <label for="p-stories">User stories (YAML)</label>
     <input class="file-input" id="p-stories-file" name="stories_file" type="file" accept=".yaml,.yml,text/yaml" aria-label="Upload user stories">
     <textarea class="input" id="p-stories" name="stories_text" spellcheck="false" placeholder="app: Checkout&#10;stories:&#10;  - id: US-01&#10;    title: Pay for a cart&#10;    story: As a shopper ...&#10;    acceptance_criteria:&#10;      - id: AC-01.1&#10;        text: ...">{{ value.stories_text or '' }}</textarea>
     <span class="hint">Upload a file or paste it. Each story has an id like US-01 and criteria like AC-01.1. <a href="/guide#g-own">See a real example</a>.</span>
   </div>
-  <div class="field">
+  <div class="field" data-tour="5" data-tour-title="How to talk to your API" data-tour-text="The OpenAPI document lists your endpoints and fields, so tests call them correctly. Most frameworks publish it; FastAPI at /openapi.json.">
     <label for="p-openapi">OpenAPI document (JSON)</label>
     <input class="file-input" id="p-openapi-file" name="openapi_file" type="file" accept=".json,application/json" aria-label="Upload OpenAPI document">
     <textarea class="input" id="p-openapi" name="openapi_text" spellcheck="false" placeholder='{"openapi": "3.1.0", "paths": { ... }}'>{{ value.openapi_text or '' }}</textarea>

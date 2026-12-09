@@ -1,7 +1,7 @@
 {% extends "_layout.html" %}
 {% from "_icons.html" import icon %}
 {% block body_class %}app{% endblock %}
-{% block scripts %}<script src="/static/htmx.min.js?v={{ version }}" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/htmx.min.js?v={{ version }}" defer></script><script src="/static/tour.js?v={{ version }}" defer></script>{% endblock %}
 {% block header %}
       <nav class="crumbs" aria-label="Breadcrumb">
         <span class="sep" aria-hidden="true">/</span>
@@ -14,8 +14,14 @@
         <a href="/review"{% if section == "reviews" %} aria-current="page"{% endif %}>Reviews</a>
         <a href="/settings/projects"{% if section == "projects" %} aria-current="page"{% endif %}>Projects</a>
         {% if viewer.can_manage %}<a class="hide-sm" href="/settings/members"{% if section == "settings" %} aria-current="page"{% endif %}>Settings</a>{% endif %}
-        <a class="hide-sm" href="/guide"{% if section == "guide" %} aria-current="page"{% endif %}>Guide</a>
       </nav>
+      <details class="help" data-tour="90" data-tour-title="Help is always here" data-tour-text="Replay this tour on any page, or open the guide for the whole picture: the words, a real example and what happens during a run.">
+        <summary aria-label="Help">{{ icon("help") }}<span class="hide-sm">Help</span></summary>
+        <div class="help-menu">
+          <button type="button" data-tour-start>{{ icon("compass") }}<span>Tour this page</span></button>
+          <a href="/guide"{% if section == "guide" %} aria-current="page"{% endif %}>{{ icon("book") }}<span>Open the guide</span></a>
+        </div>
+      </details>
       <div class="who">
         {% if viewer.orgs|length > 1 %}
         <form class="switch hide-sm" method="post" action="/orgs/switch">

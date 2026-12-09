@@ -13,14 +13,45 @@
   {% endfor %}
 {% endmacro %}
 {% block content %}
-<div class="page-head">
-  <div>
+<div class="page-head" data-tour-name="reviews" data-tour-auto>
+  <div data-tour="1" data-tour-title="Welcome to Proofline" data-tour-text="This is where results land. Proofline's agents test your application and draft bug reports; nothing is filed until someone on your team approves it here.">
     <h1>Reviews</h1>
     <p class="sub">Runs park at a gate until a person decides. Approvals are signed over the exact content that gets filed.</p>
   </div>
 </div>
 
-<section class="block" aria-labelledby="waiting">
+{% if progress and show_start and not progress.complete %}
+<section class="start" aria-labelledby="start-title" data-tour="2" data-tour-title="Your first steps" data-tour-text="Follow this list to your first result. Each step ticks itself when you do it. The sample shop gets you to a run in one click.">
+  <div class="start-head">
+    <div>
+      <p class="kicker">Getting started · {{ progress.done }} of {{ progress.steps|length }} done</p>
+      <h2 id="start-title">{% if progress.next %}Next: {{ progress.next.title|lower }}{% endif %}</h2>
+    </div>
+    <button type="button" class="btn ghost sm" data-hide-start="hidden" aria-label="Hide the getting-started list">{{ icon("x") }}<span class="hide-sm">Hide</span></button>
+  </div>
+  <div class="meter" role="progressbar" aria-label="Getting started" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.percent }}"><span class="w-{{ progress.percent // 5 * 5 }}"></span></div>
+  <ol class="start-steps">
+    {% for step in progress.steps %}
+    <li class="{{ 'done' if step.done else ('now' if step == progress.next else '') }}">
+      <span class="tick" aria-hidden="true">{% if step.done %}{{ icon("check") }}{% else %}{{ loop.index }}{% endif %}</span>
+      <div>
+        <strong>{{ step.title }}</strong><span class="visually-hidden">{{ " (done)" if step.done else "" }}</span>
+        <p>{{ step.text }}</p>
+      </div>
+      {% if step == progress.next %}
+        {% if step.key == "project" and viewer.can_manage %}
+        <form method="post" action="/settings/projects/sample"><button class="btn sm" type="submit">{{ icon("target") }}<span>Try the sample shop</span></button></form>
+        {% else %}
+        <a class="btn sm" href="{{ step.href }}"><span>{{ step.action }}</span>{{ icon("arrow-right") }}</a>
+        {% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<section class="block" aria-labelledby="waiting" data-tour="3" data-tour-title="Waiting for you" data-tour-text="Runs stop here when a person must decide: a test plan to approve, or bug reports to approve or reject. Your approval is signed with your name.">
   <div class="block-head"><h2 id="waiting">Waiting for you</h2><span class="count">{{ waiting|length }}</span></div>
   {% if waiting %}
   <div class="table-wrap"><table class="runs">
@@ -31,14 +62,14 @@
   {% endif %}
 </section>
 
-<section class="block" aria-labelledby="recent">
+<section class="block" aria-labelledby="recent" data-tour="4" data-tour-title="Every run" data-tour-text="All runs of your organization, newest first. Open one to watch the agents work, stage by stage, with the cost so far.">
   <div class="block-head"><h2 id="recent">Recent</h2><span class="count">{{ runs|length }}</span></div>
   {% if runs %}
   <div class="table-wrap"><table class="runs">
     <thead><tr><th scope="col">Run</th><th scope="col">Target</th><th scope="col">State</th><th scope="col" class="n">Cost</th><th scope="col" class="n">Created (UTC)</th></tr></thead>
     <tbody>{{ run_rows(runs) }}</tbody></table></div>
   {% else %}
-  <div class="empty"><strong>No runs yet</strong>Start one with <code>proofline run --target shoplite</code> or <code>POST /api/runs</code>.</div>
+  <div class="empty"><strong>No runs yet</strong>Start one from a project's page{% if viewer.can_manage %}, or <a href="/settings/projects/new">add a project</a> first{% endif %}.</div>
   {% endif %}
 </section>
 {% endblock %}

@@ -44,7 +44,7 @@ jobs:
   deploy:
     name: build, plan, apply, smoke test
     runs-on: ubuntu-latest
-    environment: dev # requires a manual approval before anything touches Azure
+    environment: dev # only main may deploy; the Azure credential trusts this environment only
     steps:
       - uses: actions/checkout@v7
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
