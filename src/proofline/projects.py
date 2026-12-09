@@ -20,13 +20,21 @@ from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import Target, TrackerConfig
 from proofline.orchestrator.runconfig import RunOptions, build_run_config
 from proofline.specs import StorySet, openapi_operations
+from proofline.storage.models import utcnow
 
 if TYPE_CHECKING:
     from proofline.config import Settings
+    from proofline.guardrails.targets import TargetRegistry
+    from proofline.storage.accounts import Accounts
     from proofline.storage.models import Organization, Project, Run
     from proofline.storage.repo import Repository
 
 MAX_INPUT_BYTES = 1_000_000
+# The sample app every organization may try: ShopLite, run by this deployment next to
+# the API. It counts as verified because the operator, not the customer, chose it.
+SAMPLE_TARGET = "shoplite"
+SAMPLE_SLUG = "shoplite-sample"
+SAMPLE = "sample"  # Project.verified_by for it
 
 
 class ProjectError(ValueError):
@@ -91,6 +99,48 @@ def target_of(project: Project, org: Organization) -> Target:
     )
 
 
+def sample_target(registry: TargetRegistry) -> Target | None:
+    """The deployment's sample app, if it has one with its stories and OpenAPI document."""
+    target = next((t for t in registry.targets if t.name == SAMPLE_TARGET), None)
+    if target is None or target.stories is None or target.openapi is None:
+        return None
+    if not (target.stories.is_file() and target.openapi.is_file()):
+        return None
+    return target
+
+
+async def add_sample(
+    accounts: Accounts, registry: TargetRegistry, org_id: str, user_id: str
+) -> Project:
+    """The organization's sample project, created and verified on first use."""
+    target = sample_target(registry)
+    if target is None or target.stories is None or target.openapi is None:
+        raise ProjectError("This deployment has no sample application.")
+    existing = await accounts.get_project(org_id, SAMPLE_SLUG)
+    if existing is not None:
+        return existing
+    project = await accounts.create_project(
+        org_id,
+        user_id,
+        slug=SAMPLE_SLUG,
+        name="ShopLite (sample)",
+        base_url=target.url,
+        test_env=True,
+        stories=target.stories.read_text(encoding="utf-8"),
+        openapi=target.openapi.read_text(encoding="utf-8"),
+    )
+    await accounts.update_project(
+        org_id, project.id, verified_at=utcnow(), verified_host=target.host, verified_by=SAMPLE
+    )
+    found = await accounts.get_project(org_id, SAMPLE_SLUG)
+    assert found is not None
+    return found
+
+
+def is_sample(project: Project) -> bool:
+    return project.verified_by == SAMPLE
+
+
 def is_verified(project: Project) -> bool:
     return project.verified_at is not None and project.verified_host == host_of(project.base_url)
 
@@ -112,4 +162,7 @@ async def start_run(
     config = build_run_config(
         target, settings, options, inputs={"stories": project.stories, "openapi": project.openapi}
     )
+    if is_sample(project):
+        # The operator's own app on the sandbox network: reached like a registered target.
+        config["sample"] = True
     return await repo.create_run(target.name, config, org_id=org.id, project_id=project.id)

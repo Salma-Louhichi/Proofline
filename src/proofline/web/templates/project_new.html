@@ -11,6 +11,18 @@
   </div>
 </div>
 {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+{% if sample %}
+<div class="card sample">
+  <div>
+    <h2>First time? Start with the sample app</h2>
+    <p>ShopLite is a small online shop that runs next to Proofline. Its user stories and API description are filled in and its domain is already verified, so you can start a run straight away and see what Proofline produces. <a href="/guide">Read the guide</a> for what each field below means.</p>
+  </div>
+  <form method="post" action="/settings/projects/sample">
+    <button class="btn" type="submit">{{ icon("target") }}<span>Try the sample app</span></button>
+  </form>
+</div>
+<p class="or">or add your own application</p>
+{% endif %}
 <form class="form-grid" method="post" action="/settings/projects/new" enctype="multipart/form-data">
   <div class="row">
     <div class="field">
@@ -30,7 +42,7 @@
     <label for="p-stories">User stories (YAML)</label>
     <input class="file-input" id="p-stories-file" name="stories_file" type="file" accept=".yaml,.yml,text/yaml" aria-label="Upload user stories">
     <textarea class="input" id="p-stories" name="stories_text" spellcheck="false" placeholder="app: Checkout&#10;stories:&#10;  - id: US-01&#10;    title: Pay for a cart&#10;    story: As a shopper ...&#10;    acceptance_criteria:&#10;      - id: AC-01.1&#10;        text: ...">{{ value.stories_text or '' }}</textarea>
-    <span class="hint">Upload a file or paste it. Each story has an id like US-01 and criteria like AC-01.1.</span>
+    <span class="hint">Upload a file or paste it. Each story has an id like US-01 and criteria like AC-01.1. <a href="/guide#g-own">See a real example</a>.</span>
   </div>
   <div class="field">
     <label for="p-openapi">OpenAPI document (JSON)</label>

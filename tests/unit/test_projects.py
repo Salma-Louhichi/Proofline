@@ -321,3 +321,76 @@ async def test_the_engine_refuses_a_run_whose_domain_is_no_longer_verified(
     assert (folder / "stories.yaml").read_text(encoding="utf-8") == inputs["stories"]
     assert run.config["openapi"] == str(folder / "openapi.json")
     assert state.engine._target(run).name == "shop"
+
+
+# -- the sample app and the guide ----------------------------------------------------
+
+
+async def test_the_sample_app_is_one_click_from_a_first_run(
+    client: httpx.AsyncClient, idp: FakeIdP, state: App, net: FakeInternet
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    form = await client.get("/settings/projects/new", params={"welcome": "1"})
+    assert "Try the sample app" in form.text
+
+    added = await client.post("/settings/projects/sample", headers=SAME)
+    assert added.status_code == 303
+    assert added.headers["location"] == "/settings/projects/shoplite-sample?created=1"
+    page = await client.get(added.headers["location"])
+    assert "already verified" in page.text
+    assert "sample app, verified" in page.text
+    assert "Start a run" in page.text
+    assert net.fetched == []  # nothing to prove: the deployment chose this app
+
+    again = await client.post("/settings/projects/sample", headers=SAME)
+    assert again.headers["location"] == added.headers["location"]  # still one project
+
+    started = await client.post("/settings/projects/shoplite-sample/runs", headers=SAME)
+    assert started.status_code == 303
+    with tenancy.system():
+        run = await state.repo.get_run(started.headers["location"].removeprefix("/review/"))
+    shoplite = state.registry.get("shoplite")
+    assert run.config["sample"] is True
+    assert run.config["target"]["base_url"] == str(shoplite.base_url)
+    assert run.config["target"]["test_env"] is True
+
+
+async def test_a_sample_project_moved_to_another_host_must_be_verified(
+    client: httpx.AsyncClient, idp: FakeIdP, state: App
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    await client.post("/settings/projects/sample", headers=SAME)
+    moved = await client.post(
+        "/settings/projects/shoplite-sample/edit",
+        data={"name": "ShopLite", "base_url": "https://someone-else.example"},
+        headers=SAME,
+    )
+    assert moved.status_code in (200, 303)
+    refused = await client.post("/settings/projects/shoplite-sample/runs", headers=SAME)
+    assert refused.status_code == 409
+
+
+async def test_only_managers_add_the_sample_and_only_when_the_deployment_has_one(
+    client: httpx.AsyncClient, idp: FakeIdP, state: App
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    cross_site = await client.post("/settings/projects/sample")
+    assert cross_site.status_code == 403
+    state.registry.targets = [t for t in state.registry.targets if t.name != "shoplite"]
+    missing = await client.post("/settings/projects/sample", headers=SAME)
+    assert missing.status_code == 404
+    form = await client.get("/settings/projects/new")
+    assert "Try the sample app" not in form.text
+
+
+async def test_the_guide_explains_the_flow_signed_in_or_not(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    public = await client.get("/guide")
+    assert public.status_code == 200
+    assert "How Proofline works" in public.text
+    assert "AC-01.1" in public.text  # a real example of user stories
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    signed_in = await client.get("/guide")
+    assert 'href="/guide" aria-current="page"' in signed_in.text
+    assert "Try the sample app" in signed_in.text

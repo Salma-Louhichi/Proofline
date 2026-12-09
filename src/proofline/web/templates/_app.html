@@ -14,6 +14,7 @@
         <a href="/review"{% if section == "reviews" %} aria-current="page"{% endif %}>Reviews</a>
         <a href="/settings/projects"{% if section == "projects" %} aria-current="page"{% endif %}>Projects</a>
         {% if viewer.can_manage %}<a class="hide-sm" href="/settings/members"{% if section == "settings" %} aria-current="page"{% endif %}>Settings</a>{% endif %}
+        <a class="hide-sm" href="/guide"{% if section == "guide" %} aria-current="page"{% endif %}>Guide</a>
       </nav>
       <div class="who">
         {% if viewer.orgs|length > 1 %}

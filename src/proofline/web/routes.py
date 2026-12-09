@@ -30,6 +30,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from proofline import __version__, tenancy
 from proofline.agents.planner import TestPlan
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
+from proofline.projects import sample_target
 from proofline.review import (
     Decision,
     HumanVerdict,
@@ -141,6 +142,22 @@ async def landing(request: Request) -> Response:
     return templates.TemplateResponse(
         request, "landing.html", {"signed_in": await viewer(request) is not None}
     )
+
+
+@site.get("/guide", response_class=HTMLResponse)
+async def guide(request: Request) -> Response:
+    """How Proofline works, for a first-time user (signed in or not)."""
+    person = await viewer(request)
+    app = app_of(request)
+    base = (app.settings.public_url or str(request.base_url)).rstrip("/")
+    context = {
+        "viewer": person,
+        "reviewer": person.name if person else None,
+        "section": "guide",
+        "sample": sample_target(app.registry) is not None,
+        "base_url": base,
+    }
+    return templates.TemplateResponse(request, "guide.html", context)
 
 
 @site.get("/robots.txt", response_class=PlainTextResponse)

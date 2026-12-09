@@ -7,7 +7,7 @@
   <div>
     <h1>{{ project.name }}</h1>
     <p class="sub"><span class="mono">{{ project.base_url }}</span> · {{ "writes allowed (test environment)" if project.test_env else "read-only" }} ·
-      {% if verified %}<span class="status pass">verified by {{ project.verified_by }}</span>{% else %}<span class="status wait">domain not verified</span>{% endif %}</p>
+      {% if verified and sample %}<span class="status pass">sample app, verified</span>{% elif verified %}<span class="status pass">verified by {{ project.verified_by }}</span>{% else %}<span class="status wait">domain not verified</span>{% endif %}</p>
   </div>
   {% if viewer.can_review and verified %}
   <form class="actions" method="post" action="/settings/projects/{{ project.slug }}/runs">
