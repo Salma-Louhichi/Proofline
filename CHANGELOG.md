@@ -68,6 +68,14 @@ All notable changes are listed here. The format follows
   copy buttons.
 - A logo (`docs/brand/`): a green check landing on a line, also the favicon.
 
+### Fixed
+
+- Runs started from the app on Azure failed at the Explore step
+  (`MCPError: Connection closed`): its browser needs Docker, which Azure
+  workers lack. Exploration is now off where the sandbox is not Docker
+  (ADR-012), and a browser that cannot start skips exploration instead of
+  failing the run.
+
 ### Changed
 
 - Deploys to `dev` no longer wait for an approval; only `main` may deploy.

@@ -247,3 +247,30 @@ def test_browser_container_is_locked_down() -> None:
                  "--allowed-origins http://shoplite:8000"):  # fmt: skip
         assert flag in joined
     assert cmd.index("pw@sha256:x") > cmd.index("--network")
+
+
+async def test_a_browser_that_cannot_start_does_not_fail_the_run(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    """As on Azure, where there is no Docker for the Explorer's browser."""
+    from mcp import StdioServerParameters
+
+    llm = ScriptedLLM([PLAN, *[author] * 20])
+    engine = make_engine_for(repo, registry, tmp_path, llm, FakeSandbox())
+    missing = StdioServerParameters(command=str(tmp_path / "no-docker-here"), args=[])
+    engine.servers.browser = lambda **_: missing  # type: ignore[method-assign]
+    run_id = await new_run(repo, registry)
+    run = await engine.drive(run_id)
+    assert run.state == RunState.COMPLETED
+    events = {e.kind: e for e in await repo.events(run_id)}
+    assert "exploration_failed" in events
+    assert (await repo.story_status(run_id))["US-08"].status == "done"
+
+
+def test_runs_on_a_backend_without_docker_skip_exploration(registry: TargetRegistry) -> None:
+    shoplite = registry.get("shoplite")
+    aca = Settings(_env_file=None, llm_model="fake", sandbox_backend="aca")
+    docker = Settings(_env_file=None, llm_model="fake", sandbox_backend="docker")
+    assert build_run_config(shoplite, aca, RunOptions())["explore"] is False
+    assert build_run_config(shoplite, docker, RunOptions())["explore"] is True
+    assert build_run_config(shoplite, docker, RunOptions(explore=False))["explore"] is False
