@@ -560,6 +560,27 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .sample p { color: var(--ink-2); font-size: 14px; max-width: 60ch; }
 .or { margin: 0 0 24px; font-size: 13px; color: var(--ink-3); }
 
+/* -- history and coverage ---------------------------------------------------- */
+.deltas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.delta { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); font-size: 13px; color: var(--ink-3); }
+.delta .num { font: 500 26px/1 var(--mono); color: var(--ink); }
+.delta.bad .num { color: var(--fail); }
+.delta.good .num { color: var(--pass); }
+.change { margin-top: 8px; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); }
+.change summary { padding: 10px 14px; cursor: pointer; display: flex; gap: 10px; align-items: center; }
+.change ul { margin: 0; padding: 0 14px 12px 36px; font-size: 14px; color: var(--ink-2); }
+.covbar { width: 100%; height: 10px; border-radius: 99px; overflow: hidden; display: block; }
+.seg-passing { fill: var(--pass); background: var(--pass); }
+.seg-failing { fill: var(--fail); background: var(--fail); }
+.seg-unclear { fill: var(--wait); background: var(--wait); }
+.seg-untested { fill: var(--rule-strong); background: var(--rule-strong); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 10px 0 14px; font-size: 13px; color: var(--ink-3); }
+.legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: -8px; }
+.cov td { vertical-align: top; }
+.cov .t { display: inline-block; margin: 0 6px 4px 0; padding: 2px 8px; border-radius: 6px; font: 400 12px/1.5 var(--mono); background: var(--raised); }
+.cov .t.failed, .cov .t.error { color: var(--fail); }
+.cov .t.passed { color: var(--pass); }
+
 /* -- story import ----------------------------------------------------------- */
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
 .import-row .file-label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }
@@ -668,6 +689,7 @@ html:not(.js) .snippet-bar .btn { display: none; }
   .window-body { padding: 16px; }
   .decision .who-signs { flex-basis: 100%; }
   .terms, .pair { grid-template-columns: 1fr; }
+  .deltas { grid-template-columns: 1fr 1fr; }
   .timeline { grid-auto-flow: row; grid-auto-columns: auto; gap: 10px; }
   .timeline li { grid-template-columns: 22px 1fr auto; justify-items: start; text-align: left; align-items: center; }
   .timeline li::before { display: none; }

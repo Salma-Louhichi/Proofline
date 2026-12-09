@@ -336,3 +336,19 @@ async def new_run(repo: Repository, registry: TargetRegistry, **options: Any) ->
     config["parallel_authors"] = 1
     config["coverage_repair"] = False  # the scripted plan covers 3 criteria on purpose
     return (await repo.create_run("shoplite", config)).id
+
+
+API_ONLY = {"cases": [c for c in PLAN["cases"] if c["type"] == "api"]}
+
+
+async def drive_new_run(
+    repo: Repository, registry: TargetRegistry, runs_dir: Path, **sandbox: Any
+) -> str:
+    """A new run of ShopLite with the API-only plan, driven to its end or its gate."""
+    run_id = await new_run(repo, registry)
+    engine = make_engine_for(
+        repo, registry, runs_dir / run_id, ScriptedLLM([API_ONLY, *[author] * 20]),
+        FakeSandbox(**sandbox),
+    )  # fmt: skip
+    await engine.drive(run_id)
+    return run_id

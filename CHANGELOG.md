@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Runs compared per acceptance criterion with the previous run of the same
+  project: newly failing, fixed, still failing, criteria gained or lost.
+- A coverage view on every run: each criterion passing, failing (a product
+  bug), unclear (a broken, flaky or blocked test) or untested, with its tests,
+  why a test was not written, and its bug reports.
 - A setup checklist on each new project's page, until its first run: the
   domain, test access, where bugs go, the first run, each linked to its
   section, with the next step highlighted.

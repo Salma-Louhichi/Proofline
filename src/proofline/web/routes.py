@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from proofline import __version__, tenancy
+from proofline import __version__, history, tenancy
 from proofline.agents.planner import TestPlan
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
 from proofline.projects import sample_target
@@ -122,6 +122,9 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
     review = await review_state(app.repo, run_id)
     plan = TestPlan.model_validate(run.plan) if run.plan else None
     progress = await live.live_state(app.repo, run)
+    cov = await history.coverage(app.repo, run) if run.execution else None
+    previous = await history.previous_run(app.repo, run) if cov else None
+    before = await history.coverage(app.repo, previous) if previous else None
     return templates.TemplateResponse(
         request,
         "run.html",
@@ -131,6 +134,9 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
             "review": review,
             "plan": plan,
             "live": progress,
+            "coverage": cov,
+            "comparison": history.compare(before, cov) if before and cov else None,
+            "previous": previous,
             "viewer": person,
             "reviewer": person.name,
             **extra,
