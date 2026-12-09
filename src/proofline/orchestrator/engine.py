@@ -21,7 +21,7 @@ import yaml
 from mcp import StdioServerParameters
 from mcp.shared.exceptions import MCPError
 
-from proofline import notify, tenancy
+from proofline import adapt, history, notify, tenancy
 from proofline.agents.author import AuthoredTests, author_tests, repair_test
 from proofline.agents.base import AgentError
 from proofline.agents.explorer import TOOL_NAMES as EXPLORER_TOOLS
@@ -552,19 +552,39 @@ class Engine:
             await self.repo.copy_suite(source, run.id)
             run = await self.repo.get_run(run.id)
         if run.plan is None:
-            budget = self._budget(run)
-            budget.check()
+            carry = None
+            if not source:
+                previous = await history.previous_run(self.repo, run)
+                carry = await adapt.carry_over(self.repo, run, previous)
             inputs = self._inputs(run)
-            client = self.llm_factory(budget, run.config)
-            result = await plan_tests(
-                client,
-                budget,
-                inputs.stories,
-                "" if run.config.get("spec_context") == "none" else inputs.openapi_text,
-                repair_coverage=run.config.get("coverage_repair", True),
-            )
-            await self.repo.update_run(run.id, plan=result.output.model_dump())
-            run.plan = result.output.model_dump()
+            stories = inputs.stories
+            if carry is not None:
+                # Unchanged stories keep the previous run's cases and tests.
+                stories = stories.model_copy(
+                    update={"stories": [s for s in stories.stories if s.id not in carry.unchanged]}
+                )
+            cases = list(carry.cases) if carry else []
+            if stories.stories:
+                budget = self._budget(run)
+                budget.check()
+                result = await plan_tests(
+                    self.llm_factory(budget, run.config),
+                    budget,
+                    stories,
+                    "" if run.config.get("spec_context") == "none" else inputs.openapi_text,
+                    repair_coverage=run.config.get("coverage_repair", True),
+                )
+                planned = result.output.cases
+                cases += adapt.renumber(planned, carry.next_number) if carry else planned
+            new_plan = TestPlan(cases=cases).model_dump()
+            if carry is not None:
+                await self.repo.copy_stories(carry.source, run.id, carry.work_keys)
+                await self.repo.record(
+                    run.id, "suite_adapted", source=carry.source, reused=carry.unchanged,
+                    planned=[s.id for s in stories.stories],
+                )  # fmt: skip
+            await self.repo.update_run(run.id, plan=new_plan)
+            run.plan = new_plan
         plan = TestPlan.model_validate(run.plan)
         nxt = RunState.PLAN_REVIEW if run.config.get("plan_review") else RunState.EXPLORING
         await self.repo.transition(run.id, nxt, cases=len(plan.cases))

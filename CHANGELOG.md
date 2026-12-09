@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Tests that adapt between runs: stories unchanged since the project's
+  previous run (same text, criteria, test data and API document) keep that
+  run's cases and tests; only new or changed stories are planned and written.
+  Carried-over tests that break are repaired as usual, and the repaired files
+  are what the next run inherits. *Write every test again* starts over.
 - Runs compared per acceptance criterion with the previous run of the same
   project: newly failing, fixed, still failing, criteria gained or lost.
 - A coverage view on every run: each criterion passing, failing (a product

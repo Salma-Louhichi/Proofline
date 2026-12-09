@@ -12,6 +12,7 @@
   {% if viewer.can_review and verified %}
   <form class="actions" method="post" action="/settings/projects/{{ project.slug }}/runs" data-tour="2" data-tour-title="Start a run" data-tour-text="The agents plan tests from your stories, write them, run them in a sandbox and triage every failure. Tick &quot;Review the plan first&quot; to approve the test plan before anything is written.">
     <label class="check"><input type="checkbox" name="plan_review" value="true"><span>Review the plan first</span></label>
+    {% if runs %}<label class="check" title="By default, stories unchanged since the last run keep their tests, and only new or changed stories are planned and written."><input type="checkbox" name="fresh" value="true"><span>Write every test again</span></label>{% endif %}
     <button class="btn" type="submit">{{ icon("target") }}<span>Start a run</span></button>
   </form>
   {% endif %}

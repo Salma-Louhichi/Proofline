@@ -630,6 +630,7 @@ async def start_project_run(
     request: Request,
     slug: str,
     plan_review: Annotated[bool, Form()] = False,
+    fresh: Annotated[bool, Form()] = False,
 ) -> Response:
     person = await require(request, "review", post=True)
     assert person.org is not None
@@ -637,7 +638,11 @@ async def start_project_run(
     app = app_of(request)
     try:
         run = await projects.start_run(
-            app.repo, app.settings, project, person.org, RunOptions(plan_review=plan_review)
+            app.repo,
+            app.settings,
+            project,
+            person.org,
+            RunOptions(plan_review=plan_review, fresh=fresh),
         )
     except (PolicyViolation, UnknownModelPriceError) as exc:
         return await _project_page(request, person, project, 409, error=str(exc))
