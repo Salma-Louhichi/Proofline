@@ -358,11 +358,11 @@ async def import_into_new_project(
     data = await stories_import.read(projects.MAX_INPUT_BYTES + 1)
     try:
         if len(data) > projects.MAX_INPUT_BYTES:
-            raise importers.ImportError_("The export is larger than 1 MB.")
+            raise importers.StoryImportError("The export is larger than 1 MB.")
         result = importers.import_stories(
             stories_import.filename, data.decode("utf-8", "replace"), name.strip()
         )
-    except importers.ImportError_ as exc:
+    except importers.StoryImportError as exc:
         return _new_form(request, person, 400, error=str(exc), value=value)
     value["stories_text"] = result.yaml_text
     return _new_form(

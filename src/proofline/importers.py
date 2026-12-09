@@ -23,18 +23,56 @@ import yaml
 
 MAX_STORIES = 99  # story ids are US-01 … US-99
 
-_HEADING = re.compile(
-    r"^\s*(?:#{1,6}\s*|h[1-6]\.\s*|\*{1,2}|_{1,2})?\s*acceptance\s+criteria\s*:?\s*(?:\*{1,2}|_{1,2})?\s*:?\s*$",
-    re.IGNORECASE,
-)
-_NEXT_HEADING = re.compile(r"^\s*(?:#{1,6}\s+|h[1-6]\.\s+|\*\*[^*]+\*\*\s*:?\s*$)")
-_BULLET = re.compile(r"^\s*(?:[-*•+#]|\d+[.)]|\[[ xX]\]|- \[[ xX]\])\s+(?:\[[ xX]\]\s+)?(.+)$")
-_CHECKBOX = re.compile(r"^\s*[-*]\s+\[[ xX]\]\s+(.+)$")
-_GHERKIN = re.compile(r"^\s*(given|when|then|and|but)\b\s*(.+)$", re.IGNORECASE)
-_STORY = re.compile(r"\bas an?\b.+\bi want\b.+", re.IGNORECASE)
+_NUMBERED = re.compile(r"\d{1,3}[.)]")
+_JIRA_HEADING = re.compile(r"h[1-6]\.")
+_GHERKIN_WORDS = ("given", "when", "then", "and", "but")
 
 
-class ImportError_(ValueError):  # noqa: N801 (ImportError is a builtin)
+def _heading_text(line: str) -> str | None:
+    """The text of a heading line (Markdown, Jira wiki markup or bold), else None."""
+    text = line.strip()
+    if text.startswith("#") and text.lstrip("#").startswith(" "):
+        return text.lstrip("#").strip()
+    if _JIRA_HEADING.match(text[:3]):
+        return text[3:].strip()
+    if text.startswith(("**", "__")) and text.rstrip(":").endswith(("**", "__")):
+        return text.strip("*_: ")
+    return None
+
+
+def _is_criteria_heading(line: str) -> bool:
+    text = _heading_text(line)
+    if text is None:
+        text = line.strip()
+    return text.strip("*_: ").lower() == "acceptance criteria"
+
+
+def _bullet(line: str) -> str | None:
+    """The text of a list item (-, *, •, +, Jira #, 1. or 1)), checkbox marks removed."""
+    text = line.strip()
+    for mark in ("- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] "):
+        if text.startswith(mark):
+            return text[len(mark) :].strip()
+    if text[:2] in ("- ", "* ", "• ", "+ ", "# "):
+        item = text[2:].strip()
+    elif (number := _NUMBERED.match(text)) and text[number.end() : number.end() + 1] == " ":
+        item = text[number.end() :].strip()
+    else:
+        return None
+    for mark in ("[ ] ", "[x] ", "[X] "):
+        item = item.removeprefix(mark)
+    return item or None
+
+
+def _checkbox(line: str) -> str | None:
+    text = line.strip()
+    for mark in ("- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] "):
+        if text.startswith(mark):
+            return text[len(mark) :].strip()
+    return None
+
+
+class StoryImportError(ValueError):
     """The file is not an export this importer understands (the message says why)."""
 
 
@@ -55,8 +93,8 @@ class Imported:
 
 
 def _clean(text: str) -> str:
-    text = re.sub(r"\{[a-z]+(?::[^}]*)?\}", "", text)  # Jira {code}, {color:red}
-    text = re.sub(r"\*\*|__|`", "", text)
+    text = re.sub(r"\{[a-z]{1,20}(?::[^}]{0,100})?\}", "", text)  # Jira {code}, {color:red}
+    text = text.replace("**", "").replace("__", "").replace("`", "")
     return " ".join(text.split()).strip(" .") + ("." if text.strip() else "")
 
 
@@ -65,18 +103,18 @@ def criteria_of(body: str) -> list[str]:
     found: list[str] = []
     inside = False
     for line in lines:
-        if _HEADING.match(line):
+        if _is_criteria_heading(line):
             inside = True
             continue
-        if inside:
-            if _NEXT_HEADING.match(line) and not _BULLET.match(line):
-                inside = False
-                continue
-            bullet = _BULLET.match(line)
-            if bullet:
-                found.append(_clean(bullet.group(1)))
+        if not inside:
+            continue
+        item = _bullet(line)
+        if item is not None:
+            found.append(_clean(item))
+        elif _heading_text(line) is not None:
+            inside = False
     if not found:
-        found = [_clean(m.group(1)) for line in lines if (m := _CHECKBOX.match(line))]
+        found = [_clean(item) for line in lines if (item := _checkbox(line))]
     if not found:
         found = _gherkin(lines)
     return [c for c in found if len(c) > 3][:20]
@@ -86,20 +124,22 @@ def _gherkin(lines: list[str]) -> list[str]:
     """Each scenario (Given … When … Then …) becomes one criterion."""
     scenarios: list[list[str]] = []
     for line in lines:
-        match = _GHERKIN.match(line)
-        if not match:
+        word, _, rest = line.strip().partition(" ")
+        word = word.lower()
+        if word not in _GHERKIN_WORDS or not rest.strip():
             continue
-        word = match.group(1).lower()
         if word == "given" or not scenarios:
             scenarios.append([])
-        scenarios[-1].append(f"{word.capitalize()} {match.group(2).strip()}")
+        scenarios[-1].append(f"{word.capitalize()} {rest.strip()}")
     return [_clean(", ".join(s)) for s in scenarios if any(p.startswith("Then") for p in s)]
 
 
 def story_of(issue: Issue) -> str:
     for line in issue.body.split("\n"):
-        if _STORY.search(line):
-            return _clean(re.sub(r"^\s*[-*#>]+\s*", "", line))
+        lower = line.lower()
+        start = lower.find("as a")
+        if start != -1 and "i want" in lower[start:]:
+            return _clean(line[start:])
     return _clean(f"As a user, I want {issue.title[0].lower()}{issue.title[1:]}")
 
 
@@ -125,7 +165,9 @@ def _linear(rows: list[dict[str, str]]) -> list[Issue]:
 
 def _github(data: object) -> list[Issue]:
     if not isinstance(data, list):
-        raise ImportError_("A GitHub export is a JSON list: gh issue list --json number,title,body")
+        raise StoryImportError(
+            "A GitHub export is a JSON list: gh issue list --json number,title,body"
+        )
     issues = []
     for item in data:
         if isinstance(item, dict) and item.get("title"):
@@ -138,19 +180,19 @@ def _github(data: object) -> list[Issue]:
 def parse(filename: str, content: str) -> tuple[str, list[Issue]]:
     text = content.lstrip("﻿").strip()
     if not text:
-        raise ImportError_("The file is empty.")
+        raise StoryImportError("The file is empty.")
     if filename.lower().endswith(".json") or text[0] in "[{":
         try:
             return "GitHub Issues", _github(json.loads(text))
         except json.JSONDecodeError as exc:
-            raise ImportError_(f"Not valid JSON: {exc.msg} (line {exc.lineno}).") from exc
+            raise StoryImportError(f"Not valid JSON: {exc.msg} (line {exc.lineno}).") from exc
     rows = list(csv.DictReader(io.StringIO(text)))
     header = {h.strip() for h in (rows[0].keys() if rows else [])}
     if {"Issue key", "Summary"} <= header:
         return "Jira", _jira(rows)
     if {"ID", "Title"} <= header:
         return "Linear", _linear(rows)
-    raise ImportError_(
+    raise StoryImportError(
         "Not a known export. Use Jira's CSV export (Issue key, Summary, Description), "
         "Linear's CSV export (ID, Title, Description), or GitHub issues as JSON."
     )
@@ -184,7 +226,7 @@ def import_stories(filename: str, content: str, app: str) -> Imported:
         )
     total = sum(len(s["acceptance_criteria"]) for s in stories)  # type: ignore[arg-type,misc]
     if not stories:
-        raise ImportError_(
+        raise StoryImportError(
             f"{len(issues)} issue(s) read from the {source} export, but none has acceptance "
             "criteria. Add a heading 'Acceptance criteria' with one bullet per rule."
         )
