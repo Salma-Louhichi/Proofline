@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import yaml
 from mcp import StdioServerParameters
+from mcp.shared.exceptions import MCPError
 
 from proofline import tenancy
 from proofline.agents.author import AuthoredTests, author_tests, repair_test
@@ -505,9 +506,15 @@ class Engine:
                     cases=ui_cases,
                     tools=tools,
                 )
-        except AgentError as exc:
-            # UI stories are then marked failed during authoring; API work goes on.
-            await self.repo.record(run.id, "exploration_failed", error=str(exc))
+        except (BudgetExceededError, PolicyViolation):
+            raise
+        except (AgentError, MCPError, OSError, ExceptionGroup) as exc:
+            # The browser could not start or gave up (no Docker on Azure, an image
+            # pull, a crash). UI tests are then written from the stories alone, as
+            # with explore: false; API work goes on. Never the whole run.
+            await self.repo.record(
+                run.id, "exploration_failed", error=f"{type(exc).__name__}: {exc}"
+            )
             await self.repo.transition(run.id, RunState.AUTHORING, explored=False)
             return
         await self._note_injections(run, "explorer", result.injections)

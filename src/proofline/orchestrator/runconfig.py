@@ -62,7 +62,9 @@ def build_run_config(
         "publish_tests": options.publish_tests,
         "max_repairs": options.max_repairs,
         "spec_context": options.spec_context,
-        "explore": options.explore,
+        # The Explorer's browser runs in Docker, which only the docker backend has
+        # (ADR-012): on Azure, UI tests are written from the stories.
+        "explore": options.explore and settings.sandbox_backend == "docker",
     }
     if inputs is not None:
         return config | {
