@@ -123,3 +123,24 @@ async def _sql(
 async def test_the_application_role_cannot_switch_off_the_policies(repo: Repository) -> None:
     with tenancy.acting_for(tenancy.DENIED), pytest.raises(DBAPIError):
         await _sql(repo, text("ALTER TABLE runs DISABLE ROW LEVEL SECURITY"))
+
+
+async def test_the_audit_log_is_separated_and_append_only(repo: Repository) -> None:
+    from proofline import audit
+
+    accounts = Accounts(repo)
+    suffix = uuid.uuid4().hex[:6]
+    owner = await accounts.upsert_user(issuer="i", subject=f"o{suffix}", email="o@x.test", name="O")
+    acme = (await accounts.create_org(f"Acme {suffix}", owner.id)).id
+    globex = (await accounts.create_org(f"Globex {suffix}", owner.id)).id
+    await audit.record(repo, acme, "o@x.test", "bug.approved", "run r1 report #1")
+    await audit.record(repo, globex, "o@x.test", "bug.rejected", "run r2 report #2")
+    with tenancy.acting_for(acme):
+        async with repo.session() as s:
+            seen = set(await s.scalars(text("SELECT action FROM audit_events")))
+        assert seen == {"bug.approved"}
+        # The application role may add entries but never rewrite or erase them.
+        with pytest.raises(DBAPIError, match="permission denied"):
+            await _sql(repo, text("UPDATE audit_events SET action = 'nothing'"))
+        with pytest.raises(DBAPIError, match="permission denied"):
+            await _sql(repo, text("DELETE FROM audit_events"))

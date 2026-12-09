@@ -22,7 +22,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
 
-from proofline import __version__, projects, review, tenancy
+from proofline import __version__, audit, projects, review, tenancy
 from proofline.api import sandbox as sandbox_routes
 from proofline.config import Settings
 from proofline.guardrails import PolicyViolation
@@ -206,6 +206,8 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
                 if project is None or org is None:
                     raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
                 run = await projects.start_run(app.repo, app.settings, project, org, body)
+                await audit.record(app.repo, org.id, caller.label, "run.started", f"run {run.id}",
+                                   project=project.slug)  # fmt: skip
                 return RunSummaryOut.of(run)
             assert body.target is not None
             if caller.org_id != tenancy.DEFAULT_ORG:

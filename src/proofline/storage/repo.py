@@ -31,6 +31,7 @@ from proofline.orchestrator.states import PARKED, TERMINAL, RunState, check_tran
 from proofline.storage.models import (
     ApiKey,
     Approval,
+    AuditEvent,
     Base,
     BugReport,
     Failure,
@@ -55,7 +56,8 @@ class RunNotFoundError(KeyError):
 
 APP_ROLE = "proofline_app"  # created by migration 0005; subject to row-level security
 TENANT_MODELS: tuple[type[Base], ...] = (
-    Run, RunEvent, StoryWork, TestFile, Failure, BugReport, Approval, Project, ApiKey, Invitation
+    Run, RunEvent, StoryWork, TestFile, Failure, BugReport, Approval, Project, ApiKey, Invitation,
+    AuditEvent,
 )  # fmt: skip
 
 

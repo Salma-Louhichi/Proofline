@@ -24,7 +24,7 @@ from urllib.parse import urlencode, urlsplit
 
 from sqlalchemy import or_, select
 
-from proofline import tenancy
+from proofline import audit, tenancy
 from proofline.storage.models import Organization
 
 if TYPE_CHECKING:
@@ -111,12 +111,18 @@ async def handle(accounts: Accounts, settings: Settings, event: dict[str, Any]) 
             plan = plan_for_price(settings, price)
             if kind.endswith(".deleted") or status in _ENDED:
                 await accounts.set_plan(org.id, plan="free", plan_status=status or "canceled")
+                await audit.record(accounts.repo, org.id, "Stripe", "plan_changed", "free",
+                                   before=org.plan, status=status or "canceled")  # fmt: skip
                 return f"{org.id} back to free"
             fields: dict[str, Any] = {"plan_status": status, "stripe_subscription": data.get("id")}
             if plan and status in _ACTIVE:
                 fields["plan"] = plan
             await accounts.set_plan(org.id, **fields)
-            return f"{org.id} {fields.get('plan', org.plan)} ({status})"
+            after = fields.get("plan", org.plan)
+            if after != org.plan or status != org.plan_status:
+                await audit.record(accounts.repo, org.id, "Stripe", "plan_changed", after,
+                                   before=org.plan, status=status)  # fmt: skip
+            return f"{org.id} {after} ({status})"
     return f"ignored: {kind}"
 
 

@@ -1,0 +1,33 @@
+{% extends "_settings.html" %}
+{% block title %}Audit log · {{ viewer.org.name }} · Proofline{% endblock %}
+{% block heading %}Audit log{% endblock %}
+{% block sub %}Who did what in {{ viewer.org.name }}, and when: sign-ins, members, keys, projects, runs and every decision. Entries cannot be edited or deleted.{% endblock %}
+{% block panel %}
+<form class="card actions audit-filter" method="get" action="/settings/audit">
+  <label for="f-action">Action starts with</label>
+  <input class="input mono narrow" id="f-action" name="action" value="{{ filters.action }}" placeholder="bug." list="actions">
+  <datalist id="actions">{% for a in ["bug.", "plan.", "test_pr.", "failure.", "member.", "api_key.", "project.", "run.", "signed_in", "usage.", "notifications.", "plan_changed"] %}<option value="{{ a }}">{% endfor %}</datalist>
+  <label for="f-since">From</label><input class="input mono narrow" id="f-since" name="since" type="date" value="{{ filters.since }}">
+  <label for="f-until">to</label><input class="input mono narrow" id="f-until" name="until" type="date" value="{{ filters.until }}">
+  <button class="btn ghost" type="submit">Filter</button>
+  <span class="push"></span>
+  <a class="btn" href="/settings/audit/export?format=csv{% if query %}&amp;{{ query }}{% endif %}" download>{{ icon("download") }}<span>CSV</span></a>
+  <a class="btn ghost" href="/settings/audit/export?format=json{% if query %}&amp;{{ query }}{% endif %}" download>{{ icon("download") }}<span>JSON</span></a>
+</form>
+{% if events %}
+<div class="table-wrap spaced">
+  <table class="audit">
+    <thead><tr><th scope="col">When (UTC)</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">On</th><th scope="col">Details</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr><td class="n mono">{{ e.at|when }}</td><td>{{ e.actor }}</td><td><span class="tag">{{ e.action }}</span></td><td class="mono">{{ e.target }}</td>
+        <td class="quiet">{% for k, v in e.detail.items() if v is not none %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="hint">The latest {{ events|length }} entries. Exports hold every entry of the range.</p>
+{% else %}
+<div class="empty spaced"><strong>Nothing recorded{% if query %} for these filters{% endif %}</strong>Decisions, sign-ins and changes appear here as they happen.</div>
+{% endif %}
+{% endblock %}

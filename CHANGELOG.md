@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- An audit log per organization (Settings → Audit log): sign-ins, members,
+  keys, projects, runs and every decision, with who and when; filtered by
+  action and dates; exported as CSV or JSON. Append-only in the database.
 - Billing with Stripe ([billing.md](docs/billing.md)): Payment Links per paid
   plan carrying the organization, a signed webhook that moves the plan with
   the subscription (Free when cancelled or unpaid), and the customer portal.

@@ -124,7 +124,7 @@ they depend on.
 ### Phase 4: getting paid and earning trust
 
 - [x] **QA 10** Cost and usage per organization: monthly budget cap and run quota
+- [x] **QA 11** Audit log export (CSV, JSON): who approved what, and when
 - [x] Stripe plans and usage billing (usage included per plan; [billing.md](billing.md))
-- [ ] **QA 11** Audit log export (CSV, JSON): who approved what, and when
 - [ ] Retention settings, a data processing agreement, EU hosting as a selling point
 - [ ] Pricing page, security page, demo request form, public documentation
