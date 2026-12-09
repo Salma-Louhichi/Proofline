@@ -64,6 +64,31 @@
 </section>
 
 {% if viewer.can_manage %}
+<section class="block" aria-labelledby="access">
+  <div class="block-head"><h2 id="access">Test access</h2>{% if project.access_mode %}<span class="status pass">{{ "a header on every request" if project.access_mode == "header" else "signs in through your login endpoint" }}</span>{% else %}<span class="status wait">not set</span>{% endif %}</div>
+  <form class="card form-grid access" method="post" action="/settings/projects/{{ project.slug }}/access">
+    <p class="quiet">How tests sign in to {{ project.name }}. Give a test account or token once; every test then uses it, so none has to guess a login endpoint. Stored encrypted, never shown again, and only handed to the sandbox when tests run.</p>
+    <fieldset class="modes">
+      <legend class="visually-hidden">How tests sign in</legend>
+      <label class="check"><input type="radio" name="mode" value="none"{% if not project.access_mode %} checked{% endif %}><span><strong>No test access.</strong> Tests sign in by themselves, from the stories' test data.</span></label>
+      <label class="check"><input type="radio" name="mode" value="login"{% if project.access_mode == "login" %} checked{% endif %}><span><strong>Sign in with a test account.</strong> Proofline calls your login endpoint once per batch.</span></label>
+      <label class="check"><input type="radio" name="mode" value="header"{% if project.access_mode == "header" %} checked{% endif %}><span><strong>Send a fixed header.</strong> An API key or a long-lived token on every request.</span></label>
+    </fieldset>
+    <div class="row">
+      <div class="field"><label for="a-path">Login endpoint</label><input class="input mono" id="a-path" name="login_path" placeholder="/api/auth/login" maxlength="300"></div>
+      <div class="field"><label for="a-field">Token field in the answer</label><input class="input mono" id="a-field" name="token_field" value="access_token" maxlength="100"></div>
+    </div>
+    <div class="field"><label for="a-body">Login body (JSON, with the test account)</label><textarea class="input mono" id="a-body" name="login_body" rows="3" spellcheck="false" placeholder='{"email": "qa@yourcompany.com", "password": "..."}'></textarea></div>
+    <div class="row">
+      <div class="field"><label for="a-name">Header</label><input class="input mono" id="a-name" name="header_name" value="Authorization" maxlength="64"></div>
+      <div class="field"><label for="a-scheme">Scheme (login only)</label><input class="input mono" id="a-scheme" name="scheme" value="Bearer" maxlength="20"></div>
+    </div>
+    <div class="field"><label for="a-value">Header value (fixed header only)</label><input class="input mono" id="a-value" name="header_value" type="password" autocomplete="off" placeholder="Bearer eyJ… or your API key" maxlength="4000"></div>
+    <p class="hint">Use a dedicated test account on a test environment, never a real customer's. Saving replaces what was stored.</p>
+    <div class="actions"><button class="btn" type="submit">{{ icon("lock") }}<span>Save test access</span></button></div>
+  </form>
+</section>
+
 <section class="block" aria-labelledby="edit">
   <div class="block-head"><h2 id="edit">Settings</h2></div>
   <form class="form-grid card" method="post" action="/settings/projects/{{ project.slug }}/edit" enctype="multipart/form-data">

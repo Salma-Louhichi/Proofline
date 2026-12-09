@@ -104,7 +104,7 @@ they depend on.
 - [x] **QA 1** Code decides broken tests: a request to an endpoint, or with a body, the OpenAPI document does not have
 - [x] **QA 2** Self-check: the last failing request is replayed outside the test; a failure that does not reproduce goes to a human, not to a report
 - [x] **QA 3** Evidence on every report: the real request and response, the replay and the reruns, written by code
-- [ ] **QA 8** Test access per project: a test account or token given once, used by every test
+- [x] **QA 8** Test access per project: a test account or token given once, used by every test
 - [ ] Setup wizard: from spec to first run in about 10 minutes, including stories imported from other tools
 - [ ] **QA 9** CI status: the GitHub Action starts a run on a pull request or deploy, reports a check and comments
 - [ ] Stories imported from Jira, Linear and GitHub Issues

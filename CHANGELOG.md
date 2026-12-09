@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Test access per project: a test account (signed in once per batch through
+  the login endpoint) or a fixed header, stored encrypted and bound to the
+  organization. Tests use the new `auth_api` fixture instead of guessing how
+  to sign in; the Test Author is told when it is available.
 - Evidence on every failure: the sandbox records each request the `api`
   client sends and attaches a failed test's last exchanges to the JUnit
   report, with secrets masked. The last read-only request is replayed once

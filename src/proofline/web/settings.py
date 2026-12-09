@@ -8,11 +8,13 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import ValidationError
 
 from proofline import domains, mailer, projects
 from proofline.guardrails import PolicyViolation
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions
+from proofline.sealing import SealingError
 from proofline.storage.accounts import ASSIGNABLE, ROLES, AccountError, Role, slugify
 from proofline.storage.models import Project, utcnow
 from proofline.web.auth import Viewer, app_of, require
@@ -402,6 +404,50 @@ async def edit_project(
     await app_of(request).accounts.update_project(project.org_id, project.id, **fields)
     project = await _project_or_404(request, person, slug)
     return await _project_page(request, person, project, message="Project saved.")
+
+
+@router.post("/projects/{slug}/access", response_class=HTMLResponse)
+async def project_access(
+    request: Request,
+    slug: str,
+    mode: Annotated[str, Form(max_length=10)],
+    header_name: Annotated[str, Form(max_length=64)] = "Authorization",
+    header_value: Annotated[str, Form(max_length=4000)] = "",
+    login_path: Annotated[str, Form(max_length=300)] = "",
+    login_body: Annotated[str, Form(max_length=4000)] = "",
+    token_field: Annotated[str, Form(max_length=100)] = "access_token",  # noqa: S107  # a field name
+    scheme: Annotated[str, Form(max_length=20)] = "Bearer",
+) -> Response:
+    """How this project's tests sign in. Stored encrypted; never shown back."""
+    person = await require(request, "manage", post=True)
+    project = await _project_or_404(request, person, slug)
+    app = app_of(request)
+    try:
+        access = (
+            None
+            if mode == "none"
+            else projects.TestAccess.model_validate(
+                {
+                    "mode": mode, "header_name": header_name.strip() or "Authorization",
+                    "header_value": header_value.strip(), "login_path": login_path.strip(),
+                    "login_body": login_body.strip(), "token_field": token_field.strip(),
+                    "scheme": scheme.strip(),
+                }
+            )
+        )  # fmt: skip
+        await projects.set_access(app.accounts, app.settings, project, access)
+    except ValidationError as exc:
+        reason = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
+        return await _project_page(request, person, project, 400, error=f"Test access: {reason}.")
+    except SealingError as exc:
+        return await _project_page(request, person, project, 409, error=str(exc))
+    updated = await _project_or_404(request, person, slug)
+    message = (
+        "Test access removed: tests sign in by themselves, from the stories' test data."
+        if access is None
+        else "Test access saved, encrypted. Every new run's tests use it through auth_api."
+    )
+    return await _project_page(request, person, updated, message=message)
 
 
 @router.post("/projects/{slug}/delete")

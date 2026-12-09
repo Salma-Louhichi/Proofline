@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # default organization (local use). public_url builds the callback address.
     public_url: str | None = None
     session_secret: SecretStr | None = None  # signs the short-lived sign-in state cookie
+    # Encrypts customers' test credentials at rest (32 bytes, base64); derived from
+    # session_secret when unset. Changing either makes stored credentials unreadable.
+    secrets_key: SecretStr | None = None
     oidc_issuer: str | None = None  # https://login.microsoftonline.com/<tenant>/v2.0
     oidc_client_id: str | None = None
     oidc_client_secret: SecretStr | None = None
@@ -105,6 +108,7 @@ class Settings(BaseSettings):
         "applicationinsights_connection_string",
         "public_url",
         "session_secret",
+        "secrets_key",
         "oidc_issuer",
         "oidc_client_id",
         "oidc_client_secret",

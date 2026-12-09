@@ -99,6 +99,8 @@ class AcaSandbox:
             "PROOFLINE_RUNNER_TOKEN": job["runner_token"],
             "PROOFLINE_PYTEST_ARGS": json.dumps(self._pytest_args(request)),
         }
+        if request.access:
+            env["PROOFLINE_ACCESS"] = request.access
         body = {
             "containers": [
                 {

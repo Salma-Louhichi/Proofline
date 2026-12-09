@@ -92,11 +92,21 @@ class FakeSandbox:
 class InProcessServers:
     sandbox: FakeSandbox
     settings: Settings = field(default_factory=Settings)
+    accesses: list[str | None] = field(default_factory=list)
 
     def runner(
-        self, *, run: Run, mode: str, workspace: Path, artifacts: Path, target: Target
+        self,
+        *,
+        run: Run,
+        mode: str,
+        workspace: Path,
+        artifacts: Path,
+        target: Target,
+        access: str | None = None,
     ) -> MCPServer:
+        self.accesses.append(access)
         return runner_server.build_server(
+            access=access,
             mode=mode,  # type: ignore[arg-type]
             workspace=workspace,
             artifacts=artifacts,

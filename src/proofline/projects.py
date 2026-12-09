@@ -9,16 +9,17 @@ before any run starts, and a run freezes the project as it was at that moment.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from proofline.domains import host_of
 from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import Target, TrackerConfig
 from proofline.orchestrator.runconfig import RunOptions, build_run_config
+from proofline.sealing import seal, unseal
 from proofline.specs import StorySet, openapi_operations
 from proofline.storage.models import utcnow
 
@@ -176,7 +177,65 @@ async def start_run(
     config = build_run_config(
         target, settings, options, inputs={"stories": project.stories, "openapi": project.openapi}
     )
+    if project.access_mode:
+        config["access"] = project.access_mode  # the mode only; the secret stays sealed
     if is_sample(project):
         # The operator's own app on the sandbox network: reached like a registered target.
         config["sample"] = True
     return await repo.create_run(target.name, config, org_id=org.id, project_id=project.id)
+
+
+# -- how tests sign in (QA 8) -------------------------------------------------------
+
+
+class TestAccess(BaseModel):
+    """Given once per project, so tests never guess how to sign in.
+
+    ``header``: every request of ``auth_api`` carries this header (an API key or a
+    long-lived token). ``login``: the sandbox sends ``login_body`` to ``login_path``
+    once per batch and puts the token found at ``token_field`` in the header."""
+
+    __test__ = False  # not a pytest class, despite the name
+
+    mode: Literal["header", "login"]
+    header_name: str = Field(default="Authorization", pattern=r"^[A-Za-z0-9-]{1,64}$")
+    header_value: str = Field(default="", max_length=4000)
+    login_path: str = Field(default="", max_length=300)
+    login_body: str = Field(default="", max_length=4000)
+    token_field: str = Field(default="access_token", pattern=r"^[\w.]{1,100}$")
+    scheme: str = Field(default="Bearer", max_length=20)
+
+    @model_validator(mode="after")
+    def _complete(self) -> TestAccess:
+        if self.mode == "header" and not self.header_value.strip():
+            raise ValueError("give the header's value")
+        if self.mode == "login":
+            if not self.login_path.startswith("/"):
+                raise ValueError("the login path starts with /, for example /api/auth/login")
+            try:
+                if not isinstance(json.loads(self.login_body), dict):
+                    raise ValueError
+            except ValueError as exc:
+                raise ValueError('the login body is a JSON object, e.g. {"email": "..."}') from exc
+        return self
+
+
+async def set_access(
+    accounts: Accounts, settings: Settings, project: Project, access: TestAccess | None
+) -> None:
+    if access is None:
+        await accounts.update_project(
+            project.org_id, project.id, access_sealed=None, access_mode=None
+        )
+        return
+    sealed = seal(settings, access.model_dump_json(), org_id=project.org_id)
+    await accounts.update_project(
+        project.org_id, project.id, access_sealed=sealed, access_mode=access.mode
+    )
+
+
+def open_access(settings: Settings, project: Project) -> TestAccess | None:
+    if not project.access_sealed:
+        return None
+    text = unseal(settings, project.access_sealed, org_id=project.org_id)
+    return TestAccess.model_validate_json(text)
