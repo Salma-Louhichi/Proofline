@@ -201,6 +201,7 @@ async def _project_page(
         section="projects",
         project=project,
         verified=projects.is_verified(project),
+        sample=projects.is_sample(project),
         check=_verification(project),
         runs=runs,
         **extra,
@@ -241,6 +242,7 @@ def _new_form(request: Request, person: Viewer, status_code: int = 200, **extra:
         status_code=status_code,
         section="projects",
         welcome=request.query_params.get("welcome") == "1",
+        sample=projects.sample_target(app_of(request).registry) is not None,
         **extra,
     )
 
@@ -288,13 +290,30 @@ async def create_project(
     return RedirectResponse(f"/settings/projects/{project.slug}?created=1", status_code=303)
 
 
+@router.post("/projects/sample")
+async def add_sample_project(request: Request) -> Response:
+    """One click to a project that can run at once: the deployment's sample app."""
+    person = await require(request, "manage", post=True)
+    assert person.org is not None
+    app = app_of(request)
+    try:
+        project = await projects.add_sample(
+            app.accounts, app.registry, person.org.id, person.user.id
+        )
+    except projects.ProjectError as exc:
+        return _new_form(request, person, 404, error=str(exc), value={"test_env": False})
+    return RedirectResponse(f"/settings/projects/{project.slug}?created=1", status_code=303)
+
+
 @router.get("/projects/{slug}", response_class=HTMLResponse)
 async def project_detail(request: Request, slug: str, created: bool = False) -> Response:
     person = await require(request)
     project = await _project_or_404(request, person, slug)
-    message: str | None = "Project created. Prove you control its domain, then start a run."
-    if not created:
-        message = None
+    message: str | None = None
+    if created and projects.is_sample(project):
+        message = "Sample project ready. Its domain is already verified: start a run."
+    elif created:
+        message = "Project created. Prove you control its domain, then start a run."
     return await _project_page(request, person, project, message=message)
 
 

@@ -308,7 +308,8 @@ class Engine:
                 run_id=run.id,
                 org_id=run.org_id,
                 target=self._target(run),
-                registered="target" not in run.config,
+                # a project's app is reached through a gateway, unless it is the sample
+                registered="target" not in run.config or run.config.get("sample") is True,
             )
         with tracer().start_as_current_span(f"step.{state}") as span:
             span.set_attribute("proofline.run_id", run.id)

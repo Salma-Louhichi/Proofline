@@ -398,6 +398,30 @@ tr.lead td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
 .error-page p { margin-top: 12px; color: var(--ink-2); max-width: 32rem; }
 .error-page .actions { margin-top: 32px; }
 
+/* -- guide and first project -------------------------------------------- */
+
+.guide { max-width: 760px; }
+.guide .block + .block { margin-top: 48px; }
+.guide h2 { font-size: 20px; margin-bottom: 12px; }
+.guide h3 { font-size: 15px; margin: 24px 0 8px; }
+.guide p, .guide li { color: var(--ink-2); font-size: 15px; line-height: 1.65; }
+.guide p + p, .guide p + ul, .guide ul + .code { margin-top: 12px; }
+.guide ul { padding-left: 20px; }
+.guide .hint { margin-top: 8px; font-size: 13px; color: var(--ink-3); }
+.guide .steps { margin-top: 16px; }
+.walk { list-style: none; counter-reset: walk; padding: 0; display: grid; gap: 12px; }
+.walk li { counter-increment: walk; display: grid; grid-template-columns: 28px 1fr; gap: 0 8px; }
+.walk li::before { content: counter(walk); font: 400 13px/1.9 var(--mono); color: var(--ink-3); }
+.walk li strong, .terms dt { color: var(--ink); font-weight: 500; }
+.terms { display: grid; grid-template-columns: 200px 1fr; margin: 0; border-top: 1px solid var(--rule); }
+.terms dt, .terms dd { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.terms dd { color: var(--ink-2); }
+.code.plain { display: block; margin-top: 12px; }
+.sample { display: flex; gap: 24px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+.sample h2 { font-size: 16px; margin-bottom: 6px; }
+.sample p { color: var(--ink-2); font-size: 14px; max-width: 60ch; }
+.or { margin: 0 0 24px; font-size: 13px; color: var(--ink-3); }
+
 /* -- motion -------------------------------------------------------------- */
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -438,6 +462,9 @@ tr.lead td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
   .facts > div + div { border-left: 0; border-top: 1px solid var(--rule); }
   .window-body { padding: 16px; }
   .decision .who-signs { flex-basis: 100%; }
+  .terms { grid-template-columns: 1fr; }
+  .terms dt { border-bottom: 0; padding-bottom: 0; }
+  .sample { flex-direction: column; align-items: flex-start; }
   .hero .actions .btn { flex: 1 1 auto; }
   .evidence-row .node { font-size: 11px; }
   .card { padding: 16px; }

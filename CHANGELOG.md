@@ -55,6 +55,12 @@ All notable changes are listed here. The format follows
   posts the ID token back through the browser, so sign-in works on Azure while
   the subnet stays closed.
 
+- A guide at `/guide` (linked from the menu and the new-project page) explains
+  the words, the first run, a real user-stories example, domain proof, the run
+  stages, roles and CI. *Try the sample app* adds ShopLite, which the
+  deployment runs, as a verified project, so a new organization can start a
+  run at once.
+
 ### Changed
 
 - The deploy starts the PostgreSQL server first if it was stopped between demos;
