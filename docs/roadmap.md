@@ -113,7 +113,7 @@ they depend on.
 
 ### Phase 3: worth paying for every month
 
-- [ ] Scheduled runs (nightly) and a history per project
+- [x] Scheduled runs (nightly) and a history per project
 - [x] **QA 4** Regression across runs: newly failing, fixed, still failing
 - [x] **QA 5** Duplicate detection across runs: link to the earlier report instead of a new one
 - [x] **QA 6** Coverage view: acceptance criteria × tests, with failed authoring visible

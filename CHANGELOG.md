@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Scheduled runs: every day or every weekday at an hour (UTC), per project.
+  The worker claims each slot with a conditional update, so several workers
+  start one run per slot, and downtime starts one catch-up run, not a backlog.
 - Known bugs: a product failure on the same criterion with the same signature
   as an earlier run's report is linked to it, not reported again; the run page
   lists them under "Already reported, still failing".
