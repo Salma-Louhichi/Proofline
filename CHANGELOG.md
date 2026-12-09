@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Billing with Stripe ([billing.md](docs/billing.md)): Payment Links per paid
+  plan carrying the organization, a signed webhook that moves the plan with
+  the subscription (Free when cancelled or unpaid), and the customer portal.
+  Proofline never calls Stripe, so it works without internet egress.
 - Plans and monthly usage limits per organization (Settings → Usage): runs
   and a model budget per calendar month, a number of projects (the sample
   does not count), and an owner's lower budget cap. Over a limit, a run is
