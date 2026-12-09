@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       worker_replicas:
-        description: "Worker replicas (0 between demos protects the Azure credit)"
-        default: "0"
+        description: "Worker replicas (empty: the WORKER_REPLICAS variable, else 0)"
+        default: ""
 
 permissions:
   id-token: write # GitHub OIDC → Azure; no cloud secret is stored in GitHub
@@ -91,7 +91,7 @@ jobs:
           terraform init -input=false
           terraform plan -input=false -out=tfplan \
             -var image_tag=${{ github.sha }} \
-            -var worker_replicas=${{ inputs.worker_replicas || '0' }}
+            -var worker_replicas=${{ inputs.worker_replicas || vars.WORKER_REPLICAS || '0' }}
       - name: terraform apply
         working-directory: ${{ env.TF_DIR }}
         run: terraform apply -input=false tfplan

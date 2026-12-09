@@ -91,6 +91,10 @@ Secrets and variables → Actions*), where `deploy.yml` passes them to Terraform
 | Variable | `PUBLIC_URL` | only with a custom domain | only with a custom domain |
 | Variable | `OIDC_PIN_METADATA` | leave unset (`true`) | leave unset (`true`) |
 
+**The worker.** Runs execute only while the worker has a replica. Every deploy
+uses the repository variable `WORKER_REPLICAS` (`1` while you demo, `0` or
+unset between demos to save credit); *Run workflow* can override it once.
+
 For a `terraform apply` from your machine, the same values go in `dev.tfvars`
 (see `dev.tfvars.example`).
 
