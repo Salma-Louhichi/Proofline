@@ -101,6 +101,12 @@ class Accounts:
         async with self.repo.session() as s:
             await s.execute(update(Organization).where(Organization.id == org_id).values(**fields))
 
+    async def set_retention(self, org_id: str, days: int | None) -> None:
+        async with self.repo.session() as s:
+            await s.execute(
+                update(Organization).where(Organization.id == org_id).values(retention_days=days)
+            )
+
     async def set_notify(self, org_id: str, kind: str | None, sealed: str | None) -> None:
         async with self.repo.session() as s:
             await s.execute(

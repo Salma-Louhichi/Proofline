@@ -58,6 +58,11 @@ variable "oidc_client_id" {
   type    = string
   default = ""
 }
+variable "data_region" {
+  description = "Where customer data is stored, as shown to customers"
+  type        = string
+  default     = "the European Union: France Central (Paris), the database in Spain Central (Madrid)"
+}
 variable "stripe" {
   description = "Stripe billing settings that are not secret (billing.py)"
   type        = map(string)

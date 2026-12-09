@@ -89,9 +89,12 @@ class App:
             return removed
 
         async def schedule() -> list[str]:
+            from proofline.retention import purge_if_due
             from proofline.scheduling import start_due
 
-            return await start_due(self)
+            started = await start_due(self)
+            await purge_if_due(self)
+            return started
 
         kwargs.setdefault("scheduler", schedule)
         return Worker(

@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Settings → Data: where the data is stored (the EU region), a retention
+  period after which finished runs are deleted, and deleting the
+  organization (the owner, typing its name). A public data processing
+  agreement (/legal/dpa) with the sub-processors.
 - An audit log per organization (Settings → Audit log): sign-ins, members,
   keys, projects, runs and every decision, with who and when; filtered by
   action and dates; exported as CSV or JSON. Append-only in the database.

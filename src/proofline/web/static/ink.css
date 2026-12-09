@@ -621,6 +621,20 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .audit-filter { margin-bottom: 8px; }
 .audit td { font-size: 13px; vertical-align: top; }
 
+/* -- data */
+.tiles dd.text { font: 500 17px/1.3 var(--sans); }
+.danger-zone { border-color: color-mix(in srgb, var(--fail) 40%, transparent); display: grid; gap: 14px; }
+
+/* -- public pages ------------------------------------------------------------ */
+.public { padding-top: 48px; padding-bottom: 64px; }
+.prose { max-width: 760px; }
+.prose h1 { font-size: 36px; letter-spacing: -0.02em; margin-bottom: 12px; }
+.prose h2 { font-size: 19px; margin: 36px 0 10px; }
+.prose p, .prose li { color: var(--ink-2); font-size: 15px; line-height: 1.7; }
+.prose ul { padding-left: 20px; display: grid; gap: 6px; }
+.prose .lede { font-size: 17px; }
+.prose .table-wrap { margin-top: 12px; }
+
 /* -- story import ----------------------------------------------------------- */
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
 .import-row .file-label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }

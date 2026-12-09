@@ -78,6 +78,8 @@ class Organization(Base):
     usd_cap: Mapped[float | None] = mapped_column(Float, default=None)
     stripe_customer: Mapped[str | None] = mapped_column(String(64), default=None)
     stripe_subscription: Mapped[str | None] = mapped_column(String(64), default=None)
+    # Finished runs older than this are deleted (retention.py); None keeps them.
+    retention_days: Mapped[int | None] = mapped_column(Integer, default=None)
 
 
 class User(Base):

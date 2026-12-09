@@ -1,0 +1,45 @@
+{% extends "_layout.html" %}
+{% from "_icons.html" import icon, mark %}
+{% set repo = "https://github.com/Salma-Louhichi/Proofline" %}
+{% block robots %}<meta name="robots" content="index, follow">{% endblock %}
+{% block body_class %}site{% endblock %}
+{% block header %}
+      <nav class="nav" aria-label="Main">
+        <a class="hide-sm" href="/pricing"{% if page == "pricing" %} aria-current="page"{% endif %}>Pricing</a>
+        <a class="hide-sm" href="/security"{% if page == "security" %} aria-current="page"{% endif %}>Security</a>
+        <a class="hide-sm" href="/documentation"{% if page == "docs" %} aria-current="page"{% endif %}>Docs</a>
+        <a class="hide-sm" href="/demo"{% if page == "demo" %} aria-current="page"{% endif %}>Request a demo</a>
+        {% if signed_in %}<a class="btn sm" href="/review">Open Proofline</a>{% else %}<a class="btn sm" href="/review/login">Sign in</a>{% endif %}
+      </nav>
+{% endblock %}
+{% block main %}<div class="wrap page public">{% block content %}{% endblock %}</div>{% endblock %}
+{% block footer_columns %}
+      <div>
+        <a class="brand" href="/">{{ mark() }}<span>Proofline</span></a>
+        <p class="footer-note">QA agents that prove what they find. Nothing is filed until a person approves it.</p>
+      </div>
+      <div>
+        <h4>Product</h4>
+        <ul>
+          <li><a href="/pricing">Pricing</a></li>
+          <li><a href="/guide">Guide</a></li>
+          <li><a href="/demo">Request a demo</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Trust</h4>
+        <ul>
+          <li><a href="/security">Security</a></li>
+          <li><a href="/legal/dpa">Data processing</a></li>
+          <li><a href="{{ repo }}/blob/main/docs/security.md">Threat model</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Developers</h4>
+        <ul>
+          <li><a href="/documentation">Documentation</a></li>
+          <li><a href="/docs">API reference</a></li>
+          <li><a href="{{ repo }}">GitHub</a></li>
+        </ul>
+      </div>
+{% endblock %}

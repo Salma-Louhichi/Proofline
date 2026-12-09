@@ -138,6 +138,10 @@ resource "azurerm_container_app" "api" {
       # Sign-in: the address users reach (redirect URI, Secure cookies behind the
       # ingress), the session secret, and the identity provider when configured.
       env {
+        name  = "PROOFLINE_DATA_REGION"
+        value = var.data_region
+      }
+      env {
         name  = "PROOFLINE_PUBLIC_URL"
         value = local.public_url
       }

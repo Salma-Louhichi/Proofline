@@ -194,6 +194,22 @@ async def stripe_webhook(request: Request) -> Response:
     return JSONResponse({"ok": True, "done": done})
 
 
+async def _public(request: Request, template: str, page: str, **extra: Any) -> Response:
+    app = app_of(request)
+    context = {
+        "signed_in": await viewer(request) is not None,
+        "page": page,
+        "region": app.settings.data_region,
+        **extra,
+    }
+    return templates.TemplateResponse(request, template, context)
+
+
+@site.get("/legal/dpa", response_class=HTMLResponse)
+async def dpa(request: Request) -> Response:
+    return await _public(request, "legal_dpa.html", "dpa")
+
+
 @site.get("/robots.txt", response_class=PlainTextResponse)
 async def robots() -> str:
     return "User-agent: *\nAllow: /$\nDisallow: /review\nDisallow: /api\n"
