@@ -586,6 +586,27 @@ html:not(.js) .snippet-bar .btn { display: none; }
 /* -- schedule */
 .schedule .hint { flex-basis: 100%; }
 
+/* -- dashboard --------------------------------------------------------------- */
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 32px; }
+.tiles > div { padding: 18px 20px; border: 1px solid var(--rule); border-radius: 14px; background: var(--sheet); }
+.tiles dt { font-size: 13px; color: var(--ink-3); }
+.tiles dd { margin: 8px 0 6px; font: 500 30px/1 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.tiles dd small { font: 400 14px var(--sans); color: var(--ink-3); }
+.tiles p { font-size: 13px; color: var(--ink-2); }
+.chart .plot { width: 100%; height: auto; display: block; overflow: visible; }
+.plot .grid { stroke: var(--rule); stroke-width: 1; }
+.plot .tick { font: 400 10px var(--mono); fill: var(--ink-3); }
+.plot .trend { fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round; }
+.plot .dot { fill: var(--ink-2); stroke: var(--sheet); stroke-width: 2; }
+.plot .hit { fill: transparent; }
+.plot .cost { fill: var(--ink-3); }
+.plot .hatch-line { stroke: rgba(255, 255, 255, 0.55); stroke-width: 2; }
+.plot rect:hover, .plot .hit:hover + .dot { opacity: 0.8; }
+.seg-unclear { fill: #c99012; background: #c99012; }
+.hatch-key { background-image: repeating-linear-gradient(45deg, var(--fail) 0 3px, rgba(255, 255, 255, 0.55) 3px 5px); }
+.legend .icon { width: 13px; height: 13px; margin-right: -6px; }
+.charts { margin-top: 0; }
+
 /* -- story import ----------------------------------------------------------- */
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
 .import-row .file-label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }
@@ -694,7 +715,7 @@ html:not(.js) .snippet-bar .btn { display: none; }
   .window-body { padding: 16px; }
   .decision .who-signs { flex-basis: 100%; }
   .terms, .pair { grid-template-columns: 1fr; }
-  .deltas { grid-template-columns: 1fr 1fr; }
+  .deltas, .tiles { grid-template-columns: 1fr 1fr; }
   .timeline { grid-auto-flow: row; grid-auto-columns: auto; gap: 10px; }
   .timeline li { grid-template-columns: 22px 1fr auto; justify-items: start; text-align: left; align-items: center; }
   .timeline li::before { display: none; }
