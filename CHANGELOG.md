@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Approved bugs filed in each project's own tracker: GitHub Issues (and the
+  test pull request), Jira (a Bug, Atlassian document format) or Linear (an
+  issue in the team). Tokens are sealed per project. When the tracker cannot
+  be reached, the report stays approved and says why, and the run finishes.
 - Stories imported from Jira (CSV), Linear (CSV) and GitHub Issues (JSON)
   exports on the New project page. Acceptance criteria are found by code
   (an "Acceptance criteria" heading, checklists, Given/When/Then), issues

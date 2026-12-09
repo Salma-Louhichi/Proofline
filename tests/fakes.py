@@ -119,7 +119,9 @@ class InProcessServers:
     def browser(self, *, run: Run, target: Target) -> MCPServer:
         return fake_browser()
 
-    def tracker(self, *, run: Run, target: Target, output: Path) -> MCPServer:
+    def tracker(
+        self, *, run: Run, target: Target, output: Path, token: str | None = None
+    ) -> MCPServer:
         from proofline.mcp_servers import tracker as tracker_server
 
         return tracker_server.build_server(

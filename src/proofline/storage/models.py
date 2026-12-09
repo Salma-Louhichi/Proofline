@@ -163,6 +163,9 @@ class Project(Base):
     # mode in clear ("header" | "login") so pages can say so without decrypting.
     access_sealed: Mapped[str | None] = mapped_column(Text, default=None)
     access_mode: Mapped[str | None] = mapped_column(String(10), default=None)
+    # Where approved bugs go (TrackerConfig, no secret) and its token, sealed.
+    tracker: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    tracker_sealed: Mapped[str | None] = mapped_column(Text, default=None)
     created_by: Mapped[str | None] = mapped_column(String(32), default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)

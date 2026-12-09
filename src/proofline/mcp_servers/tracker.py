@@ -19,7 +19,7 @@ import base64
 import os
 import re
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 import httpx
 from mcp.server.mcpserver import MCPServer
@@ -28,6 +28,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from proofline.approvals import ApprovalError, issue_content, pr_content, verify
 from proofline.guardrails.paths import WriteScopeError, resolve_in_scope
 from proofline.guardrails.targets import TrackerConfig
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 _SAFE = re.compile(r"[^a-z0-9]+")
 
@@ -119,6 +122,123 @@ class GitHubBackend:
         return str(pr["html_url"])
 
 
+def adf(markdown: str) -> dict[str, object]:
+    """Markdown as an Atlassian document: one paragraph per block, code kept as code.
+    Plain and faithful rather than pretty: the reviewer approved this exact text."""
+    content: list[dict[str, object]] = []
+    for block in re.split(r"\n{2,}", markdown.strip()):
+        if block.startswith("```"):
+            code = block.strip("`").split("\n", 1)[-1]
+            content.append(
+                {"type": "codeBlock", "content": [{"type": "text", "text": code or " "}]}
+            )
+        elif block.strip():
+            content.append(
+                {"type": "paragraph", "content": [{"type": "text", "text": block.strip()}]}
+            )
+    return {"type": "doc", "version": 1, "content": content}
+
+
+class JiraBackend:
+    """Jira Cloud: a Bug in the project, authenticated as the token's owner."""
+
+    def __init__(
+        self, site: str, project_key: str, email: str, token: str,
+        client: httpx.AsyncClient | None = None, fallback: Backend | None = None,
+    ) -> None:  # fmt: skip
+        self.site, self.project_key = site.rstrip("/"), project_key
+        self.fallback = fallback
+        auth = base64.b64encode(f"{email}:{token}".encode()).decode()
+        self.client = client or httpx.AsyncClient(
+            base_url=self.site,
+            headers={"Authorization": f"Basic {auth}", "Accept": "application/json"},
+            timeout=30,
+        )
+
+    async def file_issue(self, title: str, body: str, labels: list[str]) -> str:
+        response = await self.client.post(
+            "/rest/api/3/issue",
+            json={
+                "fields": {
+                    "project": {"key": self.project_key},
+                    "issuetype": {"name": "Bug"},
+                    "summary": title[:255],
+                    "description": adf(body),
+                    "labels": [label.replace(" ", "-") for label in labels],
+                }
+            },
+        )
+        if response.status_code >= 400:
+            raise ToolError(f"Jira: {response.status_code} {response.text[:300]}")
+        return f"{self.site}/browse/{response.json()['key']}"
+
+    async def open_pr(self, branch: str, title: str, body: str, files: dict[str, str]) -> str:
+        if self.fallback is None:
+            raise ToolError("Jira has no pull requests; connect GitHub for the test suite")
+        return await self.fallback.open_pr(branch, title, body, files)
+
+
+class LinearBackend:
+    """Linear: an issue in the team, through its GraphQL API."""
+
+    QUERY = (
+        "mutation($input: IssueCreateInput!) { issueCreate(input: $input) "
+        "{ success issue { url } } }"
+    )
+
+    def __init__(
+        self, team_id: str, token: str,
+        client: httpx.AsyncClient | None = None, fallback: Backend | None = None,
+    ) -> None:  # fmt: skip
+        self.team_id, self.fallback = team_id, fallback
+        self.client = client or httpx.AsyncClient(
+            base_url="https://api.linear.app",
+            headers={"Authorization": token, "Content-Type": "application/json"},
+            timeout=30,
+        )
+
+    async def file_issue(self, title: str, body: str, labels: list[str]) -> str:
+        response = await self.client.post(
+            "/graphql",
+            json={
+                "query": self.QUERY,
+                "variables": {"input": {"teamId": self.team_id, "title": title,
+                                        "description": body}},
+            },
+        )  # fmt: skip
+        data = response.json() if response.content else {}
+        created = (data.get("data") or {}).get("issueCreate") or {}
+        if response.status_code >= 400 or not created.get("success"):
+            errors = data.get("errors") or response.text[:300]
+            raise ToolError(f"Linear: {response.status_code} {errors}")
+        return str(created["issue"]["url"])
+
+    async def open_pr(self, branch: str, title: str, body: str, files: dict[str, str]) -> str:
+        if self.fallback is None:
+            raise ToolError("Linear has no pull requests; connect GitHub for the test suite")
+        return await self.fallback.open_pr(branch, title, body, files)
+
+
+def backend_for(config: TrackerConfig, token: str | None, output: Path) -> Backend:
+    """The project's tracker. Test pull requests go to GitHub when it is the tracker,
+    otherwise they are kept in Proofline (the review page and the zip)."""
+    local = LocalBackend(output)
+    if config.kind == "local":
+        return local
+    if not token:
+        raise ToolError(f"no token is stored for the {config.kind} tracker")
+    if config.kind == "github":
+        assert config.repo is not None
+        return GitHubBackend(config.repo, token, config.tests_path)
+    if config.kind == "jira":
+        assert config.site is not None
+        assert config.project_key is not None
+        assert config.email is not None
+        return JiraBackend(config.site, config.project_key, config.email, token, fallback=local)
+    assert config.team_id is not None
+    return LinearBackend(config.team_id, token, fallback=local)
+
+
 def build_server(*, run_id: str, public_key: str, backend: Backend, labels: list[str]) -> MCPServer:
     server = MCPServer(
         "proofline-tracker",
@@ -152,21 +272,22 @@ def build_server(*, run_id: str, public_key: str, backend: Backend, labels: list
     return server
 
 
+def token_from(env: Mapping[str, str]) -> str | None:
+    """A customer project uses its own token only, never the deployment's GitHub
+    token; registered targets (the operator's) use the deployment's."""
+    if env.get("PROOFLINE_TRACKER_SCOPE") == "project":
+        return env.get("PROOFLINE_TRACKER_TOKEN")
+    return env.get("PROOFLINE_TRACKER_GITHUB_TOKEN")
+
+
 def main() -> None:  # pragma: no cover - exercised through the stdio integration test
     env = os.environ
     config = TrackerConfig.model_validate_json(env.get("PROOFLINE_TRACKER_CONFIG", "{}"))
-    backend: Backend
-    if config.kind == "github":
-        assert config.repo is not None
-        backend = GitHubBackend(
-            config.repo, env["PROOFLINE_TRACKER_GITHUB_TOKEN"], config.tests_path
-        )
-    else:
-        backend = LocalBackend(Path(env["PROOFLINE_MCP_OUTPUT"]))
+    token = token_from(env)
     server = build_server(
         run_id=env["PROOFLINE_MCP_RUN_ID"],
         public_key=env["PROOFLINE_TRACKER_PUBLIC_KEY"],
-        backend=backend,
+        backend=backend_for(config, token, Path(env["PROOFLINE_MCP_OUTPUT"])),
         labels=config.labels,
     )
     asyncio.run(server.run_stdio_async())

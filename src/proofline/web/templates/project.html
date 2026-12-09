@@ -89,6 +89,35 @@
   </form>
 </section>
 
+{% set tr = project.tracker or {"kind": "local"} %}
+<section class="block" aria-labelledby="tracker">
+  <div class="block-head"><h2 id="tracker">Where approved bugs go</h2><span class="status {{ 'pass' if tr.kind != 'local' else 'wait' }}">{{ {"local": "Proofline only", "github": "GitHub", "jira": "Jira", "linear": "Linear"}[tr.kind] }}</span></div>
+  <form class="card form-grid" method="post" action="/settings/projects/{{ project.slug }}/tracker">
+    <p class="quiet">Only reports a person approved are filed, with the exact text they approved. Tokens are stored encrypted and only handed to the filing step. Proofline must be able to reach the tracker over the internet.</p>
+    <fieldset class="modes">
+      <legend class="visually-hidden">Tracker</legend>
+      <label class="check"><input type="radio" name="kind" value="local"{% if tr.kind == "local" %} checked{% endif %}><span><strong>Keep them in Proofline.</strong> Download each report, or everything as a zip.</span></label>
+      <label class="check"><input type="radio" name="kind" value="github"{% if tr.kind == "github" %} checked{% endif %}><span><strong>GitHub Issues</strong>, and the approved tests as a pull request.</span></label>
+      <label class="check"><input type="radio" name="kind" value="jira"{% if tr.kind == "jira" %} checked{% endif %}><span><strong>Jira</strong>, as a Bug in your project.</span></label>
+      <label class="check"><input type="radio" name="kind" value="linear"{% if tr.kind == "linear" %} checked{% endif %}><span><strong>Linear</strong>, as an issue in your team.</span></label>
+    </fieldset>
+    <div class="row">
+      <div class="field"><label for="t-repo">GitHub repository</label><input class="input mono" id="t-repo" name="repo" value="{{ tr.repo or '' }}" placeholder="acme/shop" maxlength="140"></div>
+      <div class="field"><label for="t-team">Linear team id</label><input class="input mono" id="t-team" name="team_id" value="{{ tr.team_id or '' }}" maxlength="64"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="t-site">Jira site</label><input class="input mono" id="t-site" name="site" value="{{ tr.site or '' }}" placeholder="https://acme.atlassian.net" maxlength="200"></div>
+      <div class="field"><label for="t-key">Jira project key</label><input class="input mono" id="t-key" name="project_key" value="{{ tr.project_key or '' }}" placeholder="SHOP" maxlength="20"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="t-email">Jira account email</label><input class="input" id="t-email" name="email" type="email" value="{{ tr.email or '' }}" maxlength="254"></div>
+      <div class="field"><label for="t-token">Token</label><input class="input mono" id="t-token" name="token" type="password" autocomplete="off" maxlength="4000" placeholder="{{ 'stored: leave empty to keep it' if project.tracker_sealed else 'GitHub, Jira or Linear API token' }}"></div>
+    </div>
+    <p class="hint">GitHub: a fine-grained token with Issues (and Contents, Pull requests for tests) on that repository. Jira: an API token from id.atlassian.com. Linear: a personal API key.</p>
+    <div class="actions"><button class="btn" type="submit">{{ icon("lock") }}<span>Save tracker</span></button></div>
+  </form>
+</section>
+
 <section class="block" aria-labelledby="edit">
   <div class="block-head"><h2 id="edit">Settings</h2></div>
   <form class="form-grid card" method="post" action="/settings/projects/{{ project.slug }}/edit" enctype="multipart/form-data">

@@ -96,7 +96,7 @@ def target_of(project: Project, org: Organization) -> Target:
         base_url=project.base_url,
         test_env=project.test_env,
         description=project.name,
-        tracker=TrackerConfig(kind="local"),
+        tracker=TrackerConfig.model_validate(project.tracker or {"kind": "local"}),
     )
 
 
@@ -239,3 +239,21 @@ def open_access(settings: Settings, project: Project) -> TestAccess | None:
         return None
     text = unseal(settings, project.access_sealed, org_id=project.org_id)
     return TestAccess.model_validate_json(text)
+
+
+async def set_tracker(
+    accounts: Accounts,
+    settings: Settings,
+    project: Project,
+    config: TrackerConfig,
+    token: str | None,
+) -> None:
+    """Where approved bugs go. An empty token keeps the stored one for the same kind."""
+    fields: dict[str, Any] = {"tracker": config.model_dump(exclude_none=True)}
+    if config.kind == "local":
+        fields["tracker_sealed"] = None
+    elif token:
+        fields["tracker_sealed"] = seal(settings, token, org_id=project.org_id)
+    elif not project.tracker_sealed or (project.tracker or {}).get("kind") != config.kind:
+        raise ProjectError(f"Give the {config.kind} token.")
+    await accounts.update_project(project.org_id, project.id, **fields)
