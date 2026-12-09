@@ -138,6 +138,7 @@ _STATUS = {
     "needs_human": "**needs a human**",
     "open": "open",
     "dismissed": "dismissed",
+    "known": "already reported",
 }
 
 

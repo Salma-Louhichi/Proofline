@@ -166,6 +166,14 @@
 </section>
 {% endif %}
 
+{% if known %}
+<section class="block" aria-labelledby="known">
+  <div class="block-head"><h2 id="known">Already reported, still failing</h2><span class="count">{{ known|length }}</span></div>
+  <p class="quiet">These failures match a bug reported by an earlier run of this project, so no new report was drafted.</p>
+  <ul class="known">{% for f in known %}<li><span class="mono">{{ f.node_id.split("::")[-1] }}</span> · {{ f.summary }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
 <section class="block" aria-labelledby="bugs">
   <div class="block-head"><h2 id="bugs">Bug reports</h2><span class="count">{{ review.bugs|length }}</span></div>
   {% for bug in review.bugs %}{% set editable = awaiting %}{% include "bug_card.html" %}
