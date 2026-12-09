@@ -3,6 +3,7 @@ from __future__ import annotations
 import stat
 import sys
 import textwrap
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,24 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def repo_root() -> Path:
     return REPO_ROOT
+
+
+@pytest.fixture
+async def repo(tmp_path: Path) -> AsyncIterator[Any]:
+    """An empty SQLite database with the schema (test files may define their own)."""
+    from proofline.storage.repo import Repository, make_engine
+
+    repository = Repository(make_engine(f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"))
+    await repository.create_schema()
+    yield repository
+    await repository.engine.dispose()
+
+
+@pytest.fixture
+def registry() -> Any:
+    from proofline.guardrails.targets import TargetRegistry
+
+    return TargetRegistry.load(REPO_ROOT / "targets.yaml")
 
 
 JUNIT = (

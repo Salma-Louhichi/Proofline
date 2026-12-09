@@ -2,46 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from pathlib import Path
 
-import pytest
-
-from fakes import PLAN, FakeSandbox, ScriptedLLM, author, make_engine_for, new_run
+from fakes import drive_new_run
 from proofline import history
 from proofline.guardrails.targets import TargetRegistry
-from proofline.storage.repo import Repository, make_engine
-
-API_ONLY = {"cases": [c for c in PLAN["cases"] if c["type"] == "api"]}
-
-
-@pytest.fixture
-async def repo(tmp_path: Path) -> AsyncIterator[Repository]:
-    repository = Repository(make_engine(f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"))
-    await repository.create_schema()
-    yield repository
-    await repository.engine.dispose()
-
-
-@pytest.fixture
-def registry(repo_root: Path) -> TargetRegistry:
-    return TargetRegistry.load(repo_root / "targets.yaml")
-
-
-async def _run(
-    repo: Repository, registry: TargetRegistry, tmp_path: Path, failing: set[str]
-) -> str:
-    run_id = await new_run(repo, registry)
-    engine = make_engine_for(repo, registry, tmp_path, ScriptedLLM([API_ONLY, *[author] * 20]),
-                             FakeSandbox(failing=failing))  # fmt: skip
-    await engine.drive(run_id)
-    return run_id
+from proofline.storage.repo import Repository
 
 
 async def test_every_criterion_gets_a_status(
     repo: Repository, registry: TargetRegistry, tmp_path: Path
 ) -> None:
-    run_id = await _run(repo, registry, tmp_path, {"test_tc001_x"})
+    run_id = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
     cov = await history.coverage(repo, await repo.get_run(run_id))
     assert cov is not None
     by_id = {c.id: c for c in cov.criteria}
@@ -60,9 +32,9 @@ async def test_every_criterion_gets_a_status(
 async def test_runs_are_compared_rule_by_rule(
     repo: Repository, registry: TargetRegistry, tmp_path: Path
 ) -> None:
-    first = await _run(repo, registry, tmp_path, {"test_tc001_x"})
-    second = await _run(repo, registry, tmp_path / "b", set())
-    third = await _run(repo, registry, tmp_path / "c", {"test_tc001_x"})
+    first = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    second = await drive_new_run(repo, registry, tmp_path)
+    third = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
     runs = {r: await repo.get_run(r) for r in (first, second, third)}
     previous = await history.previous_run(repo, runs[second])
     assert previous is not None

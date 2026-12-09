@@ -112,37 +112,44 @@ async def coverage(repo: Repository, run: Run) -> Coverage | None:
     if stories is None or not run.plan:
         return None
     plan = TestPlan.model_validate(run.plan)
-    execution = SandboxResult.model_validate(run.execution) if run.execution else None
-    verdicts = {f.node_id: f.verdict for f in await repo.failures(run.id)}
+    by_case = await _outcomes_by_case(repo, run)
     authored = await repo.story_status(run.id)
     bugs: dict[str, list[int]] = {}
     for bug in await repo.bug_reports(run.id):
         if bug.criterion_id:
             bugs.setdefault(bug.criterion_id, []).append(bug.id)
-    by_case: dict[str, list[TestOutcome]] = {}
-    for case in execution.cases if execution else []:
-        case_id = case_id_of(case)
-        if case_id:
-            by_case.setdefault(case_id, []).append(
-                TestOutcome(case.name.split("[")[0], str(case.outcome), verdicts.get(case.node_id))
-            )
     results = []
     for story in stories.stories:
-        work_errors = [
+        errors = [
             w.error for key, w in authored.items()
             if key.split(":")[0] == story.id and w.status == "failed" and w.error
         ]  # fmt: skip
         for criterion in story.acceptance_criteria:
             cases = [c for c in plan.cases if c.criterion_id == criterion.id]
             tests = [t for c in cases for t in by_case.get(c.id, [])]
-            result = CriterionResult(
-                criterion.id, criterion.text, story.id, tests=tests, planned=len(cases),
-                authoring_error=work_errors[0] if work_errors and not tests else None,
-                bugs=bugs.get(criterion.id, []),
+            results.append(
+                CriterionResult(
+                    criterion.id, criterion.text, story.id, status=_status(tests), tests=tests,
+                    planned=len(cases), authoring_error=errors[0] if errors and not tests else None,
+                    bugs=bugs.get(criterion.id, []),
+                )
             )  # fmt: skip
-            result.status = _status(tests)
-            results.append(result)
     return Coverage(run.id, results)
+
+
+async def _outcomes_by_case(repo: Repository, run: Run) -> dict[str, list[TestOutcome]]:
+    if not run.execution:
+        return {}
+    verdicts = {f.node_id: f.verdict for f in await repo.failures(run.id)}
+    by_case: dict[str, list[TestOutcome]] = {}
+    for case in SandboxResult.model_validate(run.execution).cases:
+        case_id = case_id_of(case)
+        if case_id:
+            outcome = TestOutcome(
+                case.name.split("[")[0], str(case.outcome), verdicts.get(case.node_id)
+            )
+            by_case.setdefault(case_id, []).append(outcome)
+    return by_case
 
 
 def _status(tests: list[TestOutcome]) -> Status:
