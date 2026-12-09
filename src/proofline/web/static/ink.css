@@ -612,6 +612,7 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .meter span.near { background: var(--wait); }
 .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .plan { display: grid; gap: 10px; align-content: start; }
+.plans .card + .card, .controls .card + .card, .tiles .card + .card { margin-top: 0; }
 .plan.current { border-color: var(--pass); }
 .plan .price { font: 500 26px/1 var(--mono); }
 .plan .price small { font: 400 13px var(--sans); color: var(--ink-3); }
@@ -634,6 +635,25 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .prose ul { padding-left: 20px; display: grid; gap: 6px; }
 .prose .lede { font-size: 17px; }
 .prose .table-wrap { margin-top: 12px; }
+
+/* public pages, continued */
+.public-head { max-width: 760px; margin-bottom: 40px; }
+.public-head h1 { font-size: 40px; line-height: 1.1; letter-spacing: -0.02em; }
+.public-head .lede { margin-top: 14px; font-size: 17px; color: var(--ink-2); line-height: 1.6; }
+.public-plans { margin-bottom: 56px; }
+.public-plans .plan h2 { font-size: 19px; }
+.public-plans .tag { justify-self: start; }
+.faq { max-width: 760px; }
+.faq h2 { font-size: 22px; margin-bottom: 12px; }
+.faq details { border-top: 1px solid var(--rule); padding: 14px 0; }
+.faq summary { cursor: pointer; font-weight: 500; }
+.faq p { margin-top: 8px; color: var(--ink-2); }
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 48px; }
+.controls h2 { font-size: 17px; margin-bottom: 8px; }
+.controls p { color: var(--ink-2); font-size: 14px; line-height: 1.6; }
+.docs .snippet { margin: 12px 0; }
+.demo { max-width: 760px; }
+.trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 
 /* -- story import ----------------------------------------------------------- */
 .import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
@@ -744,7 +764,8 @@ html:not(.js) .snippet-bar .btn { display: none; }
   .decision .who-signs { flex-basis: 100%; }
   .terms, .pair { grid-template-columns: 1fr; }
   .deltas, .tiles { grid-template-columns: 1fr 1fr; }
-  .plans { grid-template-columns: 1fr; }
+  .plans, .controls { grid-template-columns: 1fr; }
+  .public-head h1 { font-size: 30px; }
   .timeline { grid-auto-flow: row; grid-auto-columns: auto; gap: 10px; }
   .timeline li { grid-template-columns: 22px 1fr auto; justify-items: start; text-align: left; align-items: center; }
   .timeline li::before { display: none; }

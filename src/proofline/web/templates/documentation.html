@@ -1,0 +1,41 @@
+{% extends "_site.html" %}
+{% block title %}Documentation · Proofline{% endblock %}
+{% block content %}
+<article class="prose docs">
+<p class="kicker">Documentation</p>
+<h1>Proofline, from first project to every pull request</h1>
+<p class="lede">The in-app <a href="/guide">guide</a> walks through the screens. This page is for the people wiring Proofline into their tools.</p>
+
+<h2>1. Add an application</h2>
+<p>In <em>Projects → New</em>, give the base URL of a test or staging environment, your user stories (YAML, or imported from a Jira, Linear or GitHub export) and your OpenAPI document. Prove the domain with a DNS TXT record <code>_proofline.&lt;host&gt;</code> or a file at <code>/.well-known/proofline-verification.txt</code>.</p>
+
+<h2>2. Let tests sign in</h2>
+<p>On the project page, <em>Test access</em>: a test account Proofline signs in with once per batch, or a fixed header. Tests then use the <code>auth_api</code> fixture instead of guessing how to log in.</p>
+
+<h2>3. Start runs from your pipeline</h2>
+<p>Create a key in <em>Settings → API keys</em>. Then, with the GitHub Action, each pull request gets a check and one up-to-date comment:</p>
+<div class="snippet titled"><div class="snippet-bar"><span class="mono">.github/workflows/proofline.yml</span></div><pre>on: pull_request
+permissions:
+  pull-requests: write
+jobs:
+  proofline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Salma-Louhichi/Proofline/action@main
+        with:
+          api-url: {{ base_url }}
+          api-key: ${{ '{{' }} secrets.PROOFLINE_KEY {{ '}}' }}
+          project: your-project-slug</pre></div>
+<p>From any other CI, the REST API:</p>
+<div class="snippet titled"><div class="snippet-bar"><span class="mono">shell</span></div><pre>curl -X POST {{ base_url }}/api/runs -H "Authorization: Bearer $PROOFLINE_KEY" \
+  -H "Content-Type: application/json" -d '{"project": "your-project-slug"}'
+curl {{ base_url }}/api/runs/&lt;run id&gt; -H "Authorization: Bearer $PROOFLINE_KEY"</pre></div>
+<p>Every endpoint is described in the <a href="/docs">API reference</a>.</p>
+
+<h2>4. Decide, and file where your team works</h2>
+<p>Reports wait for a reviewer on the run page; approved ones go to GitHub Issues, Jira or Linear (the project's <em>Where approved bugs go</em>). Slack or Teams can tell the team when reports wait (<em>Settings → Notifications</em>).</p>
+
+<h2>5. Keep it running</h2>
+<p>Schedule nightly runs on the project page. Stories that did not change keep their tests; the dashboard shows criteria passing, bugs caught, cost and time saved.</p>
+</article>
+{% endblock %}

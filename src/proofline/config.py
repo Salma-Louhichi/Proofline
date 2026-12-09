@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_from: str | None = None  # "Proofline <noreply@example.com>"
     smtp_starttls: bool = True
+    demo_notify_email: str | None = None  # where demo requests from the public site go
     # Stripe billing (billing.py): Payment Links per paid plan, the prices they sell
     # (to map subscriptions to plans), the customer portal, and the webhook's secret.
     stripe_link_team: str | None = None
@@ -127,6 +128,7 @@ class Settings(BaseSettings):
         "smtp_username",
         "smtp_password",
         "smtp_from",
+        "demo_notify_email",
         "stripe_link_team",
         "stripe_link_business",
         "stripe_price_team",
