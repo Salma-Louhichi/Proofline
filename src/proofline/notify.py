@@ -84,7 +84,7 @@ def payload(kind: Kind, message: Message) -> dict[str, Any]:
             ],
         }  # fmt: skip
     card = {
-        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
         "type": "AdaptiveCard",
         "version": "1.4",
         "body": [

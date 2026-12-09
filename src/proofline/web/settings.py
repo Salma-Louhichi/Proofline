@@ -3,7 +3,7 @@ invitations, API keys."""
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -16,10 +16,13 @@ from proofline.guardrails import PolicyViolation
 from proofline.guardrails.targets import TrackerConfig
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions
-from proofline.sealing import SealingError, seal
+from proofline.sealing import SealingError, seal, unseal
 from proofline.storage.accounts import ASSIGNABLE, ROLES, AccountError, Role, slugify
 from proofline.storage.models import Project, utcnow
 from proofline.web.auth import Viewer, app_of, require
+
+if TYPE_CHECKING:
+    from proofline.wiring import App
 
 router = APIRouter(prefix="/settings", include_in_schema=False)
 
@@ -177,6 +180,13 @@ async def _notify_page(
     )
 
 
+async def _stored_webhook(app: App, org_id: str) -> str:
+    org = await app.accounts.get_org(org_id)
+    if org is None or not org.notify_sealed:
+        raise notify.NotifyError("No webhook is stored.")
+    return unseal(app.settings, org.notify_sealed, org_id=org_id)
+
+
 @router.get("/notifications", response_class=HTMLResponse)
 async def notifications(request: Request) -> Response:
     return await _notify_page(request, await require(request, "manage"))
@@ -213,8 +223,9 @@ async def save_notifications(
         "Open Proofline",
     )
     try:
-        await notify.send(checked, url.strip(), sample)
-    except httpx.HTTPError as exc:
+        # The stored webhook, read back: the test proves what was saved works.
+        await notify.send(checked, await _stored_webhook(app, person.org.id), sample)
+    except (httpx.HTTPError, notify.NotifyError, SealingError) as exc:
         return await _notify_page(
             request, person, 502,
             error=f"Saved, but the test message failed: {type(exc).__name__}: {exc}"[:300],

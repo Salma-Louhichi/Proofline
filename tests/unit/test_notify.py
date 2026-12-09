@@ -176,3 +176,23 @@ async def test_an_owner_connects_slack_and_turns_it_off(state: App, idp: FakeIdP
         assert "xyz" not in saved.text  # the address is never shown back
         off = await client.post("/settings/notifications", data={"kind": "none"}, headers=SAME)
         assert "Messages turned off" in off.text
+
+
+async def test_the_test_message_goes_to_the_stored_webhook(
+    state: App, idp: FakeIdP, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+
+    async def fake_send(
+        kind: str, url: str, message: notify.Message, transport: object = None
+    ) -> None:
+        sent.append(url)
+
+    monkeypatch.setattr(notify, "send", fake_send)
+    async with web_client(state) as client:
+        await new_org(client, idp, "owner@acme.test", "Acme")
+        page = await client.post("/settings/notifications",
+                                 data={"kind": "teams", "url": TEAMS, "test": "true"},
+                                 headers=SAME)  # fmt: skip
+    assert "a test message was sent" in page.text
+    assert sent == [TEAMS]
