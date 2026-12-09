@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Known bugs: a product failure on the same criterion with the same signature
+  as an earlier run's report is linked to it, not reported again; the run page
+  lists them under "Already reported, still failing".
+- Flaky quarantine: a test judged flaky in 2 of the project's last 5 runs has
+  its failures counted as flaky at once, with no reruns and no model.
 - Runs compared per acceptance criterion with the previous run of the same
   project: newly failing, fixed, still failing, criteria gained or lost.
 - A coverage view on every run: each criterion passing, failing (a product
