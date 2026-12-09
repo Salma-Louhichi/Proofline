@@ -8,6 +8,16 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Evidence on every failure: the sandbox records each request the `api`
+  client sends and attaches a failed test's last exchanges to the JUnit
+  report, with secrets masked. The last read-only request is replayed once
+  outside the test. Bug reports end with an *Evidence* section written by code.
+- Code-first triage against the contract: a failure on an endpoint, method or
+  request body the OpenAPI document does not have is a test bug, decided
+  without a model and never reported. A product bug whose replay answers
+  differently goes to a human instead of a report.
+- The roadmap's B2B phases, with the QA quality items placed in them.
+
 - Organizations ([ADR-014](docs/decisions/ADR-014-multi-tenancy.md)): every
   run, event, test file, failure, bug report and approval belongs to one;
   existing data moves to a default organization (migration 0005). Each request

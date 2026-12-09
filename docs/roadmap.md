@@ -85,3 +85,46 @@ Done when: a run started through the Azure API completes on Azure. See
 - [x] README with headline numbers, 3-command quickstart, known limitations
 - [x] Demo script ([demo-script.md](demo-script.md)); tag v1.0.0; scale Azure down
 - [ ] Record the 3-minute video and the README GIF (needs a person at the screen)
+
+## After v1.0: a product for many companies
+
+Four phases. The QA quality items (marked **QA**) sit in the phase whose work
+they depend on.
+
+### Phase 1: multiple customers ✅
+
+- [x] Organizations, members, projects; an organization id on every run table
+- [x] PostgreSQL row-level security, with tests that try to read another organization's data
+- [x] Sign-in through an identity provider (Auth0), also with no internet egress (ADR-015)
+- [x] Projects in the UI, with domain verification before any run
+- [x] One sandbox network per run, labelled with the customer (Docker; on Azure the sealed subnet)
+
+### Phase 2: fit into how teams already work
+
+- [x] **QA 1** Code decides broken tests: a request to an endpoint, or with a body, the OpenAPI document does not have
+- [x] **QA 2** Self-check: the last failing request is replayed outside the test; a failure that does not reproduce goes to a human, not to a report
+- [x] **QA 3** Evidence on every report: the real request and response, the replay and the reruns, written by code
+- [ ] **QA 8** Test access per project: a test account or token given once, used by every test
+- [ ] Setup wizard: from spec to first run in about 10 minutes, including stories imported from other tools
+- [ ] **QA 9** CI status: the GitHub Action starts a run on a pull request or deploy, reports a check and comments
+- [ ] Stories imported from Jira, Linear and GitHub Issues
+- [ ] Approved bugs filed in Jira, Linear or GitHub, per project
+- [ ] Slack or Teams messages: a run finished, reports waiting for review
+
+### Phase 3: worth paying for every month
+
+- [ ] Scheduled runs (nightly) and a history per project
+- [ ] **QA 4** Regression across runs: newly failing, fixed, still failing
+- [ ] **QA 5** Duplicate detection across runs: link to the earlier report instead of a new one
+- [ ] **QA 6** Coverage view: acceptance criteria × tests, with failed authoring visible
+- [ ] **QA 7** Flaky-test quarantine: flakiness tracked per test over time
+- [ ] Tests that adapt between runs (the repair loop applied to the stored suite)
+- [ ] A dashboard per project: cost, time saved, bugs prevented
+
+### Phase 4: getting paid and earning trust
+
+- [ ] **QA 10** Cost and usage per organization: monthly budget cap and run quota
+- [ ] Stripe plans and usage billing
+- [ ] **QA 11** Audit log export (CSV, JSON): who approved what, and when
+- [ ] Retention settings, a data processing agreement, EU hosting as a selling point
+- [ ] Pricing page, security page, demo request form, public documentation

@@ -13,6 +13,11 @@ It does two jobs:
 3. Browser tests: pytest-playwright's ``page`` gets ``TARGET_BASE_URL`` as its
    base URL, so tests use relative paths (``page.goto("/cart")``). On read-only
    targets browser tests are skipped, since a browser can submit forms.
+4. Evidence: every request the ``api`` client sends is recorded. When a test
+   fails, its last exchanges (method, URL, status, body excerpts, secrets
+   masked) are attached to the JUnit report as the ``proofline.http`` property,
+   and the last read-only request is replayed once, outside the test's logic,
+   to show whether the application really answers that way.
 
 This module must stay standalone (stdlib + pytest, httpx imported lazily): it is
 copied into the runner image without the rest of Proofline.
@@ -33,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
     import httpx
 
@@ -214,6 +219,124 @@ def read_only_hook() -> Callable[[httpx.Request], None]:
     return hook
 
 
+# -- evidence ------------------------------------------------------------------
+
+HTTP_PROPERTY = "proofline.http"
+MAX_BODY = 1500
+MAX_EXCHANGES = 5
+_SECRET_KEYS = ("password", "passwd", "secret", "token", "authorization", "api_key", "apikey")
+
+
+def _mask(text: str) -> str:
+    """Mask the values of JSON or form fields that look like secrets."""
+    import re
+
+    for key in _SECRET_KEYS:
+        text = re.sub(rf'("[^"]*{key}[^"]*"\s*:\s*)"[^"]*"', r'\1"***"', text, flags=re.IGNORECASE)
+        text = re.sub(rf"((?:^|&)[^=&]*{key}[^=&]*=)[^&]*", r"\1***", text, flags=re.IGNORECASE)
+    return text
+
+
+def _excerpt(data: bytes | str | None) -> str:
+    if not data:
+        return ""
+    text = data.decode("utf-8", "replace") if isinstance(data, bytes) else data
+    text = _mask(text)
+    return text if len(text) <= MAX_BODY else text[:MAX_BODY] + " … [truncated]"
+
+
+@dataclass
+class Exchange:
+    method: str
+    url: str
+    path: str
+    request_body: str = ""
+    status: int | None = None
+    response_body: str = ""
+    error: str = ""
+    replay_status: int | None = None
+    replay_body: str = ""
+    replay_note: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {k: v for k, v in self.__dict__.items() if v not in ("", None)}
+
+
+_EXCHANGES = pytest.StashKey[list[Exchange]]()
+_RAW = pytest.StashKey[dict[int, Any]]()
+
+
+def recorder(item: pytest.Item) -> dict[str, list[Callable[..., Any]]]:
+    """httpx event hooks that keep the item's exchanges (and the raw last request)."""
+    exchanges: list[Exchange] = item.stash.setdefault(_EXCHANGES, [])
+    raw: dict[int, Any] = item.stash.setdefault(_RAW, {})
+
+    def on_request(request: httpx.Request) -> None:
+        exchanges.append(
+            Exchange(
+                method=request.method,
+                url=str(request.url),
+                path=request.url.path,
+                request_body=_excerpt(request.content),
+            )
+        )
+        raw[len(exchanges) - 1] = request
+
+    def on_response(response: httpx.Response) -> None:
+        response.read()
+        for exchange in reversed(exchanges):
+            if exchange.url == str(response.request.url) and exchange.status is None:
+                exchange.status = response.status_code
+                exchange.response_body = _excerpt(response.content)
+                break
+
+    return {"request": [on_request], "response": [on_response]}
+
+
+def _replay(item: pytest.Item) -> None:
+    """Send the last request again, once, if it cannot change data."""
+    exchanges = item.stash.get(_EXCHANGES, [])
+    raw = item.stash.get(_RAW, {})
+    if not exchanges:
+        return
+    last = exchanges[-1]
+    request = raw.get(len(exchanges) - 1)
+    if last.method.upper() not in SAFE_METHODS:
+        last.replay_note = "not replayed: it could change data"
+        return
+    if request is None:
+        return
+    import httpx
+
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            again = client.send(client.build_request(request.method, request.url,
+                                                     headers=request.headers))  # fmt: skip
+        last.replay_status = again.status_code
+        last.replay_body = _excerpt(again.content)
+    except httpx.HTTPError as exc:
+        last.replay_note = f"replay failed: {type(exc).__name__}"
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    report = yield
+    if report.when != "call" or not report.failed:
+        return report
+    exchanges = item.stash.get(_EXCHANGES, [])
+    if exchanges:
+        for exchange in exchanges:
+            if exchange.status is None and not exchange.error:
+                exchange.error = "no response"
+        _replay(item)
+        payload = json.dumps([e.as_dict() for e in exchanges[-MAX_EXCHANGES:]])
+        # JUnit writes the properties of the teardown report, copied from the item.
+        item.user_properties.append((HTTP_PROPERTY, payload))
+    return report
+
+
 # -- pytest hooks and fixtures -------------------------------------------------
 
 _GUARD_KEY = pytest.StashKey[NetworkGuard]()
@@ -253,11 +376,11 @@ def target_url() -> str:
 
 
 @pytest.fixture
-def api(target_url: str) -> Iterator[httpx.Client]:
+def api(target_url: str, request: pytest.FixtureRequest) -> Iterator[httpx.Client]:
     import httpx
 
-    hooks: dict[str, list[Callable[..., Any]]] = {"request": []}
+    hooks = recorder(request.node)
     if os.environ.get(READ_ONLY_ENV) == "1":
-        hooks["request"].append(read_only_hook())
+        hooks["request"].insert(0, read_only_hook())
     with httpx.Client(base_url=target_url, timeout=10.0, event_hooks=hooks) as client:
         yield client

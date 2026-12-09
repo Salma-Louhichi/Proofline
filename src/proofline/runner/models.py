@@ -29,6 +29,22 @@ def is_safe_node(node: str) -> bool:
     return bool(_NODE.match(node)) and ".." not in path and not node.startswith("-")
 
 
+class HttpExchange(BaseModel):
+    """One request a test sent through the ``api`` client, recorded in the sandbox
+    (secrets masked there). Untrusted: written by the sandbox, bounded here."""
+
+    method: str = Field(max_length=10)
+    url: str = Field(max_length=2000)
+    path: str = Field(max_length=2000)
+    request_body: str = Field(default="", max_length=4000)
+    status: int | None = None
+    response_body: str = Field(default="", max_length=4000)
+    error: str = Field(default="", max_length=200)
+    replay_status: int | None = None
+    replay_body: str = Field(default="", max_length=4000)
+    replay_note: str = Field(default="", max_length=200)
+
+
 class CaseResult(BaseModel):
     """One test case, as reported in the JUnit XML file."""
 
@@ -39,6 +55,11 @@ class CaseResult(BaseModel):
     duration_s: float = 0.0
     message: str | None = None
     details: str | None = None
+    http: list[HttpExchange] = Field(default_factory=list, max_length=10)
+
+    @property
+    def last_exchange(self) -> HttpExchange | None:
+        return self.http[-1] if self.http else None
 
     @property
     def pytest_node(self) -> str:

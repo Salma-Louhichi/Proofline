@@ -21,7 +21,7 @@ from proofline.mcp_servers import runner as runner_server
 from proofline.mcp_servers import specs as specs_server
 from proofline.orchestrator.engine import Engine
 from proofline.orchestrator.runconfig import RunOptions, build_run_config
-from proofline.runner.models import CaseResult, Outcome, RunSummary, SandboxResult
+from proofline.runner.models import CaseResult, HttpExchange, Outcome, RunSummary, SandboxResult
 from proofline.runner.sandbox import SandboxRequest
 from proofline.specs import StorySet, load_openapi, openapi_operations
 from proofline.storage.models import Run
@@ -40,6 +40,7 @@ class FakeSandbox:
     flaky: set[str] = field(default_factory=set)
     requests: list[SandboxRequest] = field(default_factory=list)
     unreachable: bool = False  # every test fails as if the app did not answer
+    http: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # evidence by test
     _flaked: set[str] = field(default_factory=set)
 
     async def __call__(self, request: SandboxRequest) -> SandboxResult:
@@ -72,6 +73,9 @@ class FakeSandbox:
                         classname=module,
                         outcome=outcome,
                         message=message,
+                        http=[HttpExchange.model_validate(e) for e in self.http.get(name, [])]
+                        if failed
+                        else [],
                     )
                 )
         failed_any = any(c.outcome is Outcome.FAILED for c in cases)
