@@ -560,6 +560,13 @@ html:not(.js) .snippet-bar .btn { display: none; }
 .sample p { color: var(--ink-2); font-size: 14px; max-width: 60ch; }
 .or { margin: 0 0 24px; font-size: 13px; color: var(--ink-3); }
 
+/* -- story import ----------------------------------------------------------- */
+.import-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px; border: 1px dashed var(--rule-strong); border-radius: 10px; }
+.import-row .file-label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }
+.import-row .hint { flex-basis: 100%; }
+.skipped { margin-bottom: 16px; font-size: 14px; }
+.skipped ul { margin: 8px 0 0; padding-left: 20px; color: var(--ink-2); }
+
 /* -- test access ------------------------------------------------------------ */
 .access .modes { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .access textarea { min-height: 72px; }

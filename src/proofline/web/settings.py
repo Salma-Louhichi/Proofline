@@ -10,7 +10,7 @@ from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
-from proofline import domains, mailer, projects
+from proofline import domains, importers, mailer, projects
 from proofline.guardrails import PolicyViolation
 from proofline.llm.pricing import UnknownModelPriceError
 from proofline.orchestrator.runconfig import RunOptions
@@ -337,6 +337,42 @@ async def add_sample_project(request: Request) -> Response:
     except projects.ProjectError as exc:
         return _new_form(request, person, 404, error=str(exc), value={"test_env": False})
     return RedirectResponse(f"/settings/projects/{project.slug}?created=1", status_code=303)
+
+
+@router.post("/projects/new/import", response_class=HTMLResponse)
+async def import_into_new_project(
+    request: Request,
+    name: Annotated[str, Form(max_length=80)] = "",
+    base_url: Annotated[str, Form(max_length=300)] = "",
+    test_env: Annotated[bool, Form()] = False,
+    openapi_text: Annotated[str | None, Form(max_length=projects.MAX_INPUT_BYTES)] = None,
+    stories_import: UploadFile | None = None,
+) -> Response:
+    """Turn a Jira, Linear or GitHub export into user stories, for review in the form."""
+    person = await require(request, "manage", post=True)
+    value = {"name": name, "base_url": base_url, "test_env": test_env,
+             "openapi_text": openapi_text or ""}  # fmt: skip
+    if stories_import is None or not stories_import.filename:
+        return _new_form(request, person, 400, error="Choose an export file to import.",
+                         value=value)  # fmt: skip
+    data = await stories_import.read(projects.MAX_INPUT_BYTES + 1)
+    try:
+        if len(data) > projects.MAX_INPUT_BYTES:
+            raise importers.ImportError_("The export is larger than 1 MB.")
+        result = importers.import_stories(
+            stories_import.filename, data.decode("utf-8", "replace"), name.strip()
+        )
+    except importers.ImportError_ as exc:
+        return _new_form(request, person, 400, error=str(exc), value=value)
+    value["stories_text"] = result.yaml_text
+    return _new_form(
+        request,
+        person,
+        value=value,
+        imported=result,
+        message=f"{result.stories} stories and {result.criteria} acceptance criteria imported "
+        f"from {result.source}. Review them below, then create the project.",
+    )
 
 
 @router.get("/projects/{slug}", response_class=HTMLResponse)
