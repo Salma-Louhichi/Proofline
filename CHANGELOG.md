@@ -70,6 +70,13 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The sample project on Azure pointed at `http://shoplite:8000` (the docker
+  compose address), so every test timed out: the API now reads the Azure
+  targets file like the worker, and sample projects follow the deployment's
+  sample address.
+- A run where no test reached the application stops at once with a plain
+  reason instead of rerunning, analysing and repairing every timeout for an
+  hour; `ConnectTimeout` counts as an environment problem.
 - Runs started from the app on Azure failed at the Explore step
   (`MCPError: Connection closed`): its browser needs Docker, which Azure
   workers lack. Exploration is now off where the sandbox is not Docker
@@ -78,6 +85,12 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The run page no longer redraws every 5 seconds: it polls a small status
+  endpoint, shows a countdown ring, and redraws only when something changed.
+  A *Happening now* card explains the current stage in plain words, and a
+  timeline shows each stage reached and how long it took. *Notify me when it
+  ends* plays a chime and shows a desktop notification when the run finishes
+  or needs a decision.
 - Every deploy keeps the worker count from the `WORKER_REPLICAS` variable; before,
   each automatic deploy stopped the worker and queued runs waited.
 - Deploys to `dev` no longer wait for an approval; only `main` may deploy.

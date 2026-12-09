@@ -21,7 +21,8 @@ _POLICY = re.compile(r"Proofline sandbox: connection to .* is not allowed")
 _ENVIRONMENT = re.compile(
     r"ConnectError: \[Errno 111\]|Connection refused|ERR_CONNECTION_REFUSED|"
     r"ERR_NAME_NOT_RESOLVED|Name or service not known|RemoteProtocolError|"
-    r"Server disconnected",
+    r"Server disconnected|ConnectTimeout|ConnectTimeoutError|ERR_CONNECTION_TIMED_OUT|"
+    r"Network is unreachable|No route to host",
     re.IGNORECASE,
 )
 

@@ -118,7 +118,7 @@ async def add_sample(
         raise ProjectError("This deployment has no sample application.")
     existing = await accounts.get_project(org_id, SAMPLE_SLUG)
     if existing is not None:
-        return existing
+        return await sync_sample(accounts, registry, existing)
     project = await accounts.create_project(
         org_id,
         user_id,
@@ -139,6 +139,20 @@ async def add_sample(
 
 def is_sample(project: Project) -> bool:
     return project.verified_by == SAMPLE
+
+
+async def sync_sample(accounts: Accounts, registry: TargetRegistry, project: Project) -> Project:
+    """A sample project follows the deployment's sample: if its address moved (a fix,
+    a new environment), the project moves with it and stays verified. A sample
+    the organization pointed at another host is no longer a sample (edit clears it)."""
+    target = sample_target(registry)
+    if not is_sample(project) or target is None or project.base_url == target.url:
+        return project
+    await accounts.update_project(
+        project.org_id, project.id, base_url=target.url, verified_host=target.host
+    )
+    found = await accounts.get_project(project.org_id, project.slug)
+    return found or project
 
 
 def is_verified(project: Project) -> bool:

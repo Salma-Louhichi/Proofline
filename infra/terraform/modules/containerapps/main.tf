@@ -129,6 +129,12 @@ resource "azurerm_container_app" "api" {
         name  = "PROOFLINE_APPLICATIONINSIGHTS_CONNECTION_STRING"
         value = var.app_insights_connection_string
       }
+      # The same targets as the worker sees: the sample project the API creates must
+      # get ShopLite's address inside this environment, not the docker compose one.
+      env {
+        name  = "PROOFLINE_TARGETS_FILE"
+        value = "/app/targets.azure.yaml"
+      }
       # Sign-in: the address users reach (redirect URI, Secure cookies behind the
       # ingress), the session secret, and the identity provider when configured.
       env {

@@ -39,6 +39,7 @@ class FakeSandbox:
     failing: set[str] = field(default_factory=set)
     flaky: set[str] = field(default_factory=set)
     requests: list[SandboxRequest] = field(default_factory=list)
+    unreachable: bool = False  # every test fails as if the app did not answer
     _flaked: set[str] = field(default_factory=set)
 
     async def __call__(self, request: SandboxRequest) -> SandboxResult:
@@ -59,8 +60,11 @@ class FakeSandbox:
                 if name in self.flaky and name not in self._flaked:
                     self._flaked.add(name)
                     failed = True
+                failed = failed or self.unreachable
                 outcome = Outcome.FAILED if failed else Outcome.PASSED
                 message = "AssertionError: assert 199 == 200" if failed else None
+                if self.unreachable:
+                    message = "httpx.ConnectTimeout: timed out"
                 cases.append(
                     CaseResult(
                         node_id=f"{module}::{name}",

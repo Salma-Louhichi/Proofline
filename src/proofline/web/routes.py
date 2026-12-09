@@ -42,7 +42,7 @@ from proofline.review import (
     review_state,
 )
 from proofline.storage.repo import RunNotFoundError
-from proofline.web import onboarding
+from proofline.web import live, onboarding
 from proofline.web.auth import Viewer, app_of, require, viewer
 from proofline.web.auth import router as auth_router
 from proofline.web.settings import router as settings_router
@@ -86,7 +86,7 @@ def label(state: str) -> str:
 
 templates = Jinja2Templates(directory=str(_HERE / "templates"))
 templates.env.globals["version"] = __version__
-templates.env.filters.update(usd=usd, when=when, tone=tone, label=label)
+templates.env.filters.update(usd=usd, when=when, tone=tone, label=label, duration=live.duration)
 templates.env.tests["match_png"] = lambda path: str(path).lower().endswith(".png")
 NO_ARTIFACT = "no such artifact"
 
@@ -120,6 +120,7 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
         raise HTTPException(404, "run not found") from exc
     review = await review_state(app.repo, run_id)
     plan = TestPlan.model_validate(run.plan) if run.plan else None
+    progress = await live.live_state(app.repo, run)
     return templates.TemplateResponse(
         request,
         "run.html",
@@ -128,6 +129,7 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
             "run_id": run.id,  # bug_card.html is also rendered alone, with only run_id
             "review": review,
             "plan": plan,
+            "live": progress,
             "viewer": person,
             "reviewer": person.name,
             **extra,
@@ -195,6 +197,26 @@ async def index(request: Request) -> Response:
 @router.get("/{run_id}", response_class=HTMLResponse)
 async def run_page(request: Request, run_id: str) -> Response:
     return await _page(request, run_id, await require(request))
+
+
+@router.get("/{run_id}/live")
+async def run_live(request: Request, run_id: str) -> dict[str, Any]:
+    """Small and cheap, for the run page to poll: it redraws only when this changes."""
+    await require(request)
+    try:
+        run = await _app(request).repo.get_run(run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(404, "run not found") from exc
+    state = await live.live_state(_app(request).repo, run)
+    return {
+        "state": state.state,
+        "label": run.state,
+        "running": state.running,
+        "parked": state.parked,
+        "finished": state.finished,
+        "headline": state.headline,
+        "signature": state.signature,
+    }
 
 
 @router.post("/{run_id}/plan", response_class=HTMLResponse)
