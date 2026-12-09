@@ -78,6 +78,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Every deploy keeps the worker count from the `WORKER_REPLICAS` variable; before,
+  each automatic deploy stopped the worker and queued runs waited.
 - Deploys to `dev` no longer wait for an approval; only `main` may deploy.
 - The deploy starts the PostgreSQL server first if it was stopped between demos;
   a stopped server made `terraform plan` fail.
