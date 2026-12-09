@@ -660,3 +660,33 @@ async def _org(state: Any, key: str) -> Any:
     if found is None:
         raise AccountError(f"no organization {key!r}")
     return found
+
+
+demo_app = typer.Typer(help="Demo requests from the public site.", no_args_is_help=True)
+app.add_typer(demo_app, name="demo")
+
+
+@demo_app.command("list")
+def demo_list(limit: Annotated[int, typer.Option(help="How many, newest first.")] = 50) -> None:
+    """Show the latest demo requests."""
+    from sqlalchemy import select
+
+    from proofline import tenancy
+    from proofline.storage.models import DemoRequest
+    from proofline.wiring import build_app
+
+    async def main() -> None:
+        state = await build_app(migrate=False)
+        try:
+            with tenancy.system():
+                async with state.repo.session() as s:
+                    rows = await s.scalars(
+                        select(DemoRequest).order_by(DemoRequest.at.desc()).limit(limit)
+                    )
+                    for r in rows:
+                        console.print(f"{r.at:%Y-%m-%d %H:%M} {r.company} · {r.name} <{r.email}> "
+                                      f"({r.team_size}) {r.message[:80]}")  # fmt: skip
+        finally:
+            await state.close()
+
+    asyncio.run(main())

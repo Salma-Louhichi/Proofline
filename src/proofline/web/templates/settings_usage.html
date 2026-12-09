@@ -28,7 +28,7 @@
     {% for key, p in plans.items() %}
     <div class="card plan{% if key == used.plan.key %} current{% endif %}">
       <h3>{{ p.name }}</h3>
-      <p class="price">{% if p.price_usd %}${{ p.price_usd }}<small> / month</small>{% else %}Free{% endif %}</p>
+      <p class="price">${{ p.price_usd }}<small> / month</small></p>
       <p class="quiet">{{ p.pitch }}</p>
       <ul><li>{{ p.runs }} runs a month</li><li>${{ "%.0f"|format(p.model_usd) }} of model use included</li><li>{{ p.projects }} project{{ "" if p.projects == 1 else "s" }}</li></ul>
       {% if key == used.plan.key %}<span class="status pass">your plan</span>

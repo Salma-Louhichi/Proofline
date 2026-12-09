@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- A public site: pricing (from the plans in code), security (the controls,
+  the data region, how to report a vulnerability), documentation (from
+  first project to the GitHub Action and the REST API) and a demo request
+  form (stored, rate limited, a hidden field against bots, emailed to the
+  operator when mail is configured; `proofline demo list`).
 - Settings → Data: where the data is stored (the EU region), a retention
   period after which finished runs are deleted, and deleting the
   organization (the owner, typing its name). A public data processing

@@ -127,4 +127,4 @@ they depend on.
 - [x] **QA 11** Audit log export (CSV, JSON): who approved what, and when
 - [x] Stripe plans and usage billing (usage included per plan; [billing.md](billing.md))
 - [x] Retention settings, a data processing agreement, EU hosting as a selling point
-- [ ] Pricing page, security page, demo request form, public documentation
+- [x] Pricing page, security page, demo request form, public documentation

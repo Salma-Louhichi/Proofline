@@ -77,6 +77,28 @@ def _send(settings: Settings, invite: Invite) -> None:
         smtp.send_message(message)
 
 
+def _send_text(settings: Settings, to: str, subject: str, body: str) -> None:
+    message = EmailMessage()
+    message["From"] = settings.smtp_from
+    message["To"] = to
+    message["Subject"] = subject
+    message.set_content(body)
+    assert settings.smtp_host is not None
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
+        if settings.smtp_starttls:
+            smtp.starttls()
+        if settings.smtp_username and settings.smtp_password:
+            smtp.login(settings.smtp_username, settings.smtp_password.get_secret_value())
+        smtp.send_message(message)
+
+
+async def send_text(settings: Settings, to: str, subject: str, body: str) -> None:
+    try:
+        await asyncio.to_thread(_send_text, settings, to, subject, body)
+    except (OSError, smtplib.SMTPException) as exc:
+        raise MailError(f"{type(exc).__name__}: {exc}"[:200]) from exc
+
+
 async def send_invite(settings: Settings, invite: Invite) -> None:
     try:
         await asyncio.to_thread(_send, settings, invite)

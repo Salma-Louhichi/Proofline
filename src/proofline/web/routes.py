@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from proofline import __version__, audit, billing, history, tenancy
+from proofline import __version__, audit, billing, demo, history, tenancy, usage
 from proofline.agents.planner import TestPlan
 from proofline.orchestrator.states import PARKED, TERMINAL, RunState
 from proofline.projects import sample_target
@@ -43,7 +43,7 @@ from proofline.review import (
 )
 from proofline.storage.repo import RunNotFoundError
 from proofline.web import live, onboarding
-from proofline.web.auth import Viewer, app_of, require, viewer
+from proofline.web.auth import Viewer, app_of, require, same_origin, viewer
 from proofline.web.auth import router as auth_router
 from proofline.web.downloads import router as downloads_router
 from proofline.web.settings import router as settings_router
@@ -91,6 +91,7 @@ templates.env.filters.update(usd=usd, when=when, tone=tone, label=label, duratio
 templates.env.tests["match_png"] = lambda path: str(path).lower().endswith(".png")
 NO_ARTIFACT = "no such artifact"
 
+REPO = "https://github.com/Salma-Louhichi/Proofline"
 router = APIRouter(prefix=REVIEW, include_in_schema=False)
 site = APIRouter(include_in_schema=False)
 static = StaticFiles(directory=_HERE / "static")
@@ -200,9 +201,60 @@ async def _public(request: Request, template: str, page: str, **extra: Any) -> R
         "signed_in": await viewer(request) is not None,
         "page": page,
         "region": app.settings.data_region,
+        "repo": REPO,
+        "base_url": (app.settings.public_url or str(request.base_url)).rstrip("/"),
         **extra,
     }
     return templates.TemplateResponse(request, template, context)
+
+
+@site.get("/pricing", response_class=HTMLResponse)
+async def pricing(request: Request) -> Response:
+    return await _public(request, "pricing.html", "pricing", plans=usage.PLANS)
+
+
+@site.get("/security", response_class=HTMLResponse)
+async def security_page(request: Request) -> Response:
+    return await _public(request, "security.html", "security")
+
+
+@site.get("/documentation", response_class=HTMLResponse)
+async def documentation(request: Request) -> Response:
+    return await _public(request, "documentation.html", "docs")
+
+
+@site.get("/demo", response_class=HTMLResponse)
+async def demo_form(request: Request, plan: str | None = None) -> Response:
+    chosen = plan if plan in usage.PLANS else None
+    return await _public(request, "demo.html", "demo", value={}, plan=chosen)
+
+
+@site.post("/demo", response_class=HTMLResponse)
+async def demo_request(
+    request: Request,
+    name: Annotated[str, Form(max_length=120)],
+    email: Annotated[str, Form(max_length=254)],
+    company: Annotated[str, Form(max_length=120)],
+    team_size: Annotated[str, Form(max_length=20)] = "",
+    message: Annotated[str, Form(max_length=2000)] = "",
+    website: Annotated[str, Form(max_length=200)] = "",
+    plan: Annotated[str, Form(max_length=20)] = "",
+) -> Response:
+    """A demo request: stored, and emailed to the operator when mail is configured."""
+    same_origin(request)
+    value = {"name": name, "email": email, "company": company, "team_size": team_size,
+             "message": message}  # fmt: skip
+    if website.strip():  # a field people never see: a bot filled it in
+        return await _public(request, "demo.html", "demo", sent=name.strip()[:60], value={})
+    if not name.strip() or not company.strip() or "@" not in email or len(email) > 254:
+        return await _public(request, "demo.html", "demo", value=value,
+                             error="Give your name, a work email and your company.")  # fmt: skip
+    if not demo.allow(request.client.host if request.client else "unknown"):
+        busy = "Too many requests from here; try again in an hour."
+        return await _public(request, "demo.html", "demo", value=value, error=busy)
+    app = app_of(request)
+    await demo.save(app, value | {"message": f"[plan: {plan}] {message}" if plan else message})
+    return await _public(request, "demo.html", "demo", sent=name.strip()[:60], value={})
 
 
 @site.get("/legal/dpa", response_class=HTMLResponse)
