@@ -88,6 +88,12 @@ class App:
                 await self.engine.networks.remove(run_id)
             return removed
 
+        async def schedule() -> list[str]:
+            from proofline.scheduling import start_due
+
+            return await start_due(self)
+
+        kwargs.setdefault("scheduler", schedule)
         return Worker(
             self.repo, self.engine, reaper=reap, lease_s=self.settings.worker_lease_s, **kwargs
         )

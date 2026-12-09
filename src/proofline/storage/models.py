@@ -169,6 +169,10 @@ class Project(Base):
     # Where approved bugs go (TrackerConfig, no secret) and its token, sealed.
     tracker: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     tracker_sealed: Mapped[str | None] = mapped_column(Text, default=None)
+    # Scheduled runs (scheduling.py): "daily" | "weekdays" at an hour, UTC.
+    schedule: Mapped[str | None] = mapped_column(String(10), default=None)
+    schedule_hour: Mapped[int | None] = mapped_column(Integer, default=None)
+    last_scheduled_at: Mapped[datetime | None] = mapped_column(default=None)
     created_by: Mapped[str | None] = mapped_column(String(32), default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
