@@ -61,8 +61,16 @@ All notable changes are listed here. The format follows
   deployment runs, as a verified project, so a new organization can start a
   run at once.
 
+- Onboarding: a getting-started checklist on Reviews that ticks itself from the
+  organization's data; a spotlight tour on Reviews, New project and project
+  pages, shown on the first visit and replayable from *Help*; the guide
+  rebuilt with progress, step cards, a playable run timeline, a glossary and
+  copy buttons.
+- A logo (`docs/brand/`): a green check landing on a line, also the favicon.
+
 ### Changed
 
+- Deploys to `dev` no longer wait for an approval; only `main` may deploy.
 - The deploy starts the PostgreSQL server first if it was stopped between demos;
   a stopped server made `terraform plan` fail.
 - The review pages use the new sign-in; the API-token sign-in remains for local

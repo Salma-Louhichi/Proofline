@@ -1,4 +1,9 @@
-# Proofline
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img alt="Proofline" src="docs/brand/logo-light.svg" width="300">
+  </picture>
+</h1>
 
 [![ci](https://github.com/Salma-Louhichi/proofline/actions/workflows/ci.yml/badge.svg)](https://github.com/Salma-Louhichi/proofline/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.12-blue)

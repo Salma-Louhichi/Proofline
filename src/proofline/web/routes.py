@@ -42,6 +42,7 @@ from proofline.review import (
     review_state,
 )
 from proofline.storage.repo import RunNotFoundError
+from proofline.web import onboarding
 from proofline.web.auth import Viewer, app_of, require, viewer
 from proofline.web.auth import router as auth_router
 from proofline.web.settings import router as settings_router
@@ -156,6 +157,8 @@ async def guide(request: Request) -> Response:
         "section": "guide",
         "sample": sample_target(app.registry) is not None,
         "base_url": base,
+        "progress": await onboarding.progress(app, person) if person and person.org else None,
+        "start_hidden": request.cookies.get(onboarding.HIDE_COOKIE) == "hidden",
     }
     return templates.TemplateResponse(request, "guide.html", context)
 
@@ -177,7 +180,15 @@ async def index(request: Request) -> Response:
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"waiting": waiting, "runs": recent, "viewer": person, "reviewer": person.name},
+        {
+            "waiting": waiting,
+            "runs": recent,
+            "viewer": person,
+            "reviewer": person.name,
+            "section": "reviews",
+            "progress": await onboarding.progress(_app(request), person),
+            "show_start": request.cookies.get(onboarding.HIDE_COOKIE) != "hidden",
+        },
     )
 
 

@@ -388,9 +388,34 @@ async def test_the_guide_explains_the_flow_signed_in_or_not(
 ) -> None:
     public = await client.get("/guide")
     assert public.status_code == 200
-    assert "How Proofline works" in public.text
+    assert "only files what you approve" in public.text
     assert "AC-01.1" in public.text  # a real example of user stories
+    assert "Sign in to start" in public.text
     await new_org(client, idp, "owner@acme.test", "Acme")
     signed_in = await client.get("/guide")
-    assert 'href="/guide" aria-current="page"' in signed_in.text
-    assert "Try the sample app" in signed_in.text
+    assert "Try the sample shop" in signed_in.text
+    assert "1 of 5 first steps done" in signed_in.text
+    assert 'role="tab"' in signed_in.text  # the run stages
+
+
+async def test_the_checklist_ticks_itself_and_can_be_hidden(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    first = await client.get("/review")
+    assert "Getting started · 1 of 5 done" in first.text
+    assert "Next: add an application" in first.text
+    assert 'data-tour-name="reviews" data-tour-auto' in first.text
+    assert "/static/tour.js" in first.text
+
+    await client.post("/settings/projects/sample", headers=SAME)
+    after = await client.get("/review")
+    assert "Getting started · 2 of 5 done" in after.text
+    assert "Next: start a run" in after.text
+    assert 'href="/settings/projects/shoplite-sample"' in after.text
+
+    client.cookies.set("proofline_start", "hidden")
+    hidden = await client.get("/review")
+    assert "Getting started" not in hidden.text
+    guide = await client.get("/guide")
+    assert "show the list on Reviews" in guide.text
