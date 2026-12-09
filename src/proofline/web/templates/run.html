@@ -69,6 +69,54 @@
   <div><dt>Cost</dt><dd>{{ run.cost_usd|usd }}<small> · {{ run.llm_calls }} LLM calls</small></dd></div>
 </dl>
 
+{% if comparison %}
+<section class="block" aria-labelledby="compare">
+  <div class="block-head"><h2 id="compare">Compared with the previous run</h2><a class="mono quiet" href="/review/{{ previous.id }}">{{ previous.id }}</a></div>
+  <div class="deltas">
+    <div class="delta bad"><span class="num">{{ comparison.newly_failing|length }}</span><span>newly failing</span></div>
+    <div class="delta good"><span class="num">{{ comparison.fixed|length }}</span><span>fixed</span></div>
+    <div class="delta"><span class="num">{{ comparison.still_failing|length }}</span><span>still failing</span></div>
+    <div class="delta"><span class="num">{{ "+" if comparison.gained|length >= comparison.lost|length else "" }}{{ comparison.gained|length - comparison.lost|length }}</span><span>criteria tested</span></div>
+  </div>
+  {% for title, items, tone in [("Newly failing", comparison.newly_failing, "fail"), ("Fixed since the previous run", comparison.fixed, "pass"), ("Still failing", comparison.still_failing, "wait"), ("No longer tested", comparison.lost, "wait")] %}
+  {% if items %}
+  <details class="change"{% if tone == "fail" %} open{% endif %}>
+    <summary><span class="status {{ tone }}">{{ title }}</span> <span class="count">{{ items|length }}</span></summary>
+    <ul>{% for c in items %}<li><span class="mono">{{ c.id }}</span> {{ c.text }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% endfor %}
+  {% if not comparison.changed and not comparison.still_failing %}<p class="quiet">No change in any acceptance criterion since the previous run.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if coverage %}
+{% set total = coverage.criteria|length %}
+<section class="block" aria-labelledby="coverage">
+  <div class="block-head"><h2 id="coverage">Coverage of the acceptance criteria</h2><span class="count">{{ coverage.tested }} of {{ total }} tested</span></div>
+  <svg class="covbar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="{{ coverage.count('passing') }} passing, {{ coverage.count('failing') }} failing, {{ coverage.count('unclear') }} unclear, {{ coverage.count('untested') }} untested">
+    {% set ns = namespace(x=0) %}
+    {% for status in ["passing", "failing", "unclear", "untested"] %}{% set w = 100 * coverage.count(status) / (total or 1) %}<rect class="seg-{{ status }}" x="{{ ns.x }}" y="0" width="{{ w }}" height="4"/>{% set ns.x = ns.x + w %}{% endfor %}
+  </svg>
+  <p class="legend"><span class="key seg-passing"></span>{{ coverage.count("passing") }} passing <span class="key seg-failing"></span>{{ coverage.count("failing") }} failing <span class="key seg-unclear"></span>{{ coverage.count("unclear") }} unclear <span class="key seg-untested"></span>{{ coverage.count("untested") }} untested</p>
+  <div class="table-wrap">
+    <table class="cov">
+      <thead><tr><th scope="col">Criterion</th><th scope="col">Status</th><th scope="col">Tests</th><th scope="col">Bugs</th></tr></thead>
+      <tbody>
+      {% for c in coverage.ordered() %}
+        <tr class="{{ c.status }}">
+          <td><span class="mono">{{ c.id }}</span> {{ c.text }}</td>
+          <td><span class="status {{ {'passing': 'pass', 'failing': 'fail', 'unclear': 'wait', 'untested': 'wait'}[c.status] }}">{{ c.status }}</span></td>
+          <td>{% for t in c.tests %}<span class="t {{ t.outcome }}" title="{{ t.outcome }}{% if t.verdict %} · {{ t.verdict|label }}{% endif %}">{{ t.name }}</span>{% else %}<span class="quiet">{% if c.authoring_error %}not written: {{ c.authoring_error[:120] }}{% elif c.planned %}not run{% else %}no test planned{% endif %}</span>{% endfor %}</td>
+          <td>{% for b in c.bugs %}<a href="#bug-{{ b }}">#{{ b }}</a> {% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
 {% if review.plan_pending and plan %}
 <section class="block" aria-labelledby="plan">
   <div class="block-head"><h2 id="plan">Gate 1: test plan</h2><span class="count">{{ plan.cases|length }} cases</span></div>

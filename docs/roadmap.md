@@ -114,9 +114,9 @@ they depend on.
 ### Phase 3: worth paying for every month
 
 - [ ] Scheduled runs (nightly) and a history per project
-- [ ] **QA 4** Regression across runs: newly failing, fixed, still failing
+- [x] **QA 4** Regression across runs: newly failing, fixed, still failing
 - [ ] **QA 5** Duplicate detection across runs: link to the earlier report instead of a new one
-- [ ] **QA 6** Coverage view: acceptance criteria × tests, with failed authoring visible
+- [x] **QA 6** Coverage view: acceptance criteria × tests, with failed authoring visible
 - [ ] **QA 7** Flaky-test quarantine: flakiness tracked per test over time
 - [ ] Tests that adapt between runs (the repair loop applied to the stored suite)
 - [ ] A dashboard per project: cost, time saved, bugs prevented
