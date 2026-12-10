@@ -196,3 +196,12 @@ async def test_client_sends_reasoning_effort() -> None:
     )  # fmt: skip
     await client.complete([Message.user("hi")])
     assert sdk.chat.completions.kwargs["reasoning_effort"] == "low"
+
+
+def test_a_dead_connection_cannot_freeze_a_run_for_an_hour() -> None:
+    from proofline.llm.client import CALL_TIMEOUT_S
+
+    client = OpenAICompatibleClient(
+        base_url="http://x", api_key="k", model="gpt-5-mini", budget=Budget()
+    )
+    assert client._sdk.timeout == CALL_TIMEOUT_S <= 180

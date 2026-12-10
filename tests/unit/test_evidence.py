@@ -267,3 +267,36 @@ def test_a_documented_success_status_is_not_a_bug() -> None:
     assert contract.check(order, spec, "http://shop") is None  # both documented: may be a bug
     order.message = "assert 200 == 422"  # accepted what it should refuse
     assert contract.check(order, spec, "http://shop") is None
+
+
+def test_values_over_the_documented_limits_are_the_tests_mistake() -> None:
+    schema = {"type": "object", "properties": {
+        "quantity": {"type": "integer", "minimum": 1, "maximum": 10},
+        "name": {"type": "string", "minLength": 2}, "price": {"type": "number",
+        "exclusiveMinimum": 0}, "password": {"type": "string", "minLength": 8}}}  # fmt: skip
+    body = {"requestBody": {"content": {"application/json": {"schema": schema}}}}
+    spec = {"paths": {"/api/cart/items": {"post": body}}}
+    sent = {"method": "POST", "path": "/api/cart/items", "status": 422}
+    for wrong, why in [
+        ('{"quantity": 12}', "quantity' is 12, the limit is at most 10"),
+        ('{"quantity": 0}', "at least 1"),
+        ('{"price": 0}', "above 0"),
+        ('{"name": "x"}', "shorter than 2"),
+    ]:
+        verdict = contract.check(_case(**sent, request_body=wrong), spec, "http://shop")
+        assert verdict is not None, wrong
+        assert why in verdict.summary
+    fine = _case(**sent, request_body='{"quantity": 10, "price": 0.5, "password": "***"}')
+    assert contract.check(fine, spec, "http://shop") is None  # refused although valid: look
+
+
+def test_the_analyst_reads_the_same_exchanges_as_the_reviewer() -> None:
+    from proofline.agents.triage import FailureContext
+
+    case = _case(method="PATCH", path="/api/cart/items/1", status=404,
+                 request_body='{"quantity":1}', replay_status=None,
+                 response_body='{"detail":"product is not in the cart"}')  # fmt: skip
+    prompt = FailureContext(run_id="r", node_id="t", requests=evidence.transcript(case)).as_prompt()
+    assert 'PATCH /api/cart/items/1 body {"quantity":1} -> 404' in prompt
+    assert "product is not in the cart" in prompt
+    assert evidence.transcript(None) == ""

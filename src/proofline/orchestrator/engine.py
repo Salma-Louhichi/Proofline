@@ -956,6 +956,7 @@ class Engine:
             message=message,
             details=details,
             reruns=", ".join(outcomes) if outcomes else "",
+            requests=evidence.transcript(case),
             attachments=self._attachments(run, case),
         )
 

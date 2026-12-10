@@ -9,6 +9,7 @@ such failure becomes a bug report.
 from __future__ import annotations
 
 import json
+import operator
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -87,12 +88,42 @@ def body_problems(openapi: dict[str, Any], op: Operation, body: str) -> list[str
             if schema.get("additionalProperties") is False:
                 problems.append(f"field '{name}' is not in the schema")
             continue
-        expected = _resolve(openapi, properties[name]).get("type")
+        rule = _resolve(openapi, properties[name])
+        expected = rule.get("type")
         allowed = _JSON_TYPES.get(expected) if isinstance(expected, str) else None
         wrong = allowed is not None and not isinstance(value, allowed)
         if wrong or (expected in ("integer", "number") and isinstance(value, bool)):
             problems.append(f"field '{name}' should be {expected}")
+        else:
+            problems += _limits(name, value, rule)
     return problems
+
+
+def _limits(name: str, value: Any, rule: dict[str, Any]) -> list[str]:
+    """Number and length limits the document states for a field."""
+    if isinstance(value, bool):
+        return []
+    found = []
+    if isinstance(value, int | float):
+        for key, word, outside in (
+            ("maximum", "at most", operator.gt),
+            ("minimum", "at least", operator.lt),
+            ("exclusiveMaximum", "below", operator.ge),
+            ("exclusiveMinimum", "above", operator.le),
+        ):
+            limit = rule.get(key)
+            # Older documents write exclusiveMinimum: true; that is not a limit itself.
+            if isinstance(limit, bool) or not isinstance(limit, int | float):
+                continue
+            if outside(value, limit):
+                found.append(f"field '{name}' is {value}, the limit is {word} {limit:g}")
+    if isinstance(value, str) and value != "***":  # a masked secret has no length
+        longest, shortest = rule.get("maxLength"), rule.get("minLength")
+        if isinstance(longest, int) and len(value) > longest:
+            found.append(f"field '{name}' is longer than {longest} characters")
+        if isinstance(shortest, int) and len(value) < shortest:
+            found.append(f"field '{name}' is shorter than {shortest} characters")
+    return found
 
 
 def _relative(exchange: HttpExchange, base_url: str) -> str:

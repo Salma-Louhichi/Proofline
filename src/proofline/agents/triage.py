@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from proofline.llm.budget import Budget
     from proofline.llm.client import LLMClient
 
-TRIAGE_PROMPT = "triage.v1"
+TRIAGE_PROMPT = "triage.v2"
 REPORTER_PROMPT = "reporter.v2"
 TRIAGE_TOOLS = frozenset({"search_specs", "get_story", "get_openapi"})
 HUMAN_THRESHOLD = 0.7
@@ -51,6 +51,7 @@ class FailureContext(BaseModel):
     message: str = ""
     details: str = ""
     reruns: str = ""
+    requests: str = ""  # recorded by the sandbox: what was sent and answered
     attachments: list[str] = Field(default_factory=list)
 
     def as_prompt(self) -> str:
@@ -63,6 +64,8 @@ class FailureContext(BaseModel):
             quote("failure message", self.message[:2000]),
             quote("failure details", self.details[-4000:]),
         ]
+        if self.requests:
+            parts.append(quote("recorded requests", self.requests[:6000]))
         if self.reruns:
             parts.append(quote("reruns", self.reruns))
         return "\n\n".join(parts)
