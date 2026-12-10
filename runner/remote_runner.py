@@ -14,10 +14,14 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 BATCH_TIMEOUT_S = 600
+ATTEMPTS = 5
+RETRY_S = 2.0
 
 
 def _request(url: str, data: bytes | None = None) -> bytes:
@@ -25,9 +29,21 @@ def _request(url: str, data: bytes | None = None) -> bytes:
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")  # noqa: S310
-    with urllib.request.urlopen(req, timeout=60) as response:  # noqa: S310 (URL set by Proofline)
-        body: bytes = response.read()
-        return body
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as response:  # noqa: S310 (URL set by Proofline)
+                body: bytes = response.read()
+                return body
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409 and data is not None and attempt > 1:
+                return b""  # the earlier attempt was stored; only its answer was lost
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == ATTEMPTS:
+                raise
+        except OSError:  # refused, reset, timed out: the API may be restarting
+            if attempt == ATTEMPTS:
+                raise
+        time.sleep(RETRY_S * 2 ** (attempt - 1))
+    raise AssertionError("unreachable")
 
 
 def main() -> int:

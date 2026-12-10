@@ -45,10 +45,11 @@ SIGNED_IN = (
     "This project has test access configured. The sandbox also provides `auth_api`, an "
     "httpx.Client already signed in as the project's test account (same base URL as "
     "`api`). Use `auth_api` for every request that needs that signed-in user; it signs in "
-    "again by itself after a reset. Use `api` for requests that must be anonymous. Only "
-    "when a case needs another person (an administrator, a second customer), sign in as "
-    "one of the accounts in the test data, through the documented login operation, with "
-    "`api`. Never invent credentials."
+    "again by itself after a reset. Use `api` for requests that must be anonymous. "
+    "`auth_api` is one ordinary user, not an administrator: when a case needs another "
+    "person (an administrator, a second customer), sign in as that account from the test "
+    "data, through the documented login operation, with `api`, and send its credentials "
+    "with those requests. Never invent credentials."
 )
 
 

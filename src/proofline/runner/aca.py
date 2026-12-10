@@ -14,6 +14,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 import tarfile
 import time
 from typing import TYPE_CHECKING, Any
@@ -30,6 +31,13 @@ if TYPE_CHECKING:
 
 ARM = "https://management.azure.com"
 ARM_API = "2024-03-01"
+# Worth asking again: throttled, or a fault on the other side. Never a 4xx,
+# which says that the request itself is wrong.
+TRANSIENT = frozenset({408, 429, 500, 502, 503, 504})
+ATTEMPTS = 5  # waits 2, 4, 8 and 16 seconds in between
+MAX_WAIT_S = 30.0
+
+log = logging.getLogger(__name__)
 
 
 def pack(folder: Path) -> bytes:
@@ -51,12 +59,13 @@ class AcaSandbox:
         http: httpx.AsyncClient | None = None,
         arm_token: Any = None,
         poll_s: float = 3.0,
+        retry_s: float = 2.0,
     ) -> None:
         self.api_url, self.job_id, self.image = api_url.rstrip("/"), job_id, image
         self.headers = {"Authorization": f"Bearer {sandbox_token}"}
         self.http = http or httpx.AsyncClient(timeout=30)
         self._arm_token = arm_token
-        self.poll_s = poll_s
+        self.poll_s, self.retry_s = poll_s, retry_s
 
     async def _arm_bearer(self) -> str:
         if self._arm_token is None:
@@ -74,13 +83,41 @@ class AcaSandbox:
         token = await self._arm_token.get_token(f"{ARM}/.default")
         return str(token.token)
 
+    async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """One request, repeated while the fault is temporary: a single 500 from
+        Azure must not throw away a run that has already paid for its tests.
+
+        Repeating is safe. A job created twice leaves one unused row, and an
+        execution started twice still has one result, the first one posted.
+        """
+        for attempt in range(1, ATTEMPTS + 1):
+            wait = min(self.retry_s * 2 ** (attempt - 1), MAX_WAIT_S)
+            try:
+                response = await self.http.request(method, url, **kwargs)
+            except httpx.TransportError as exc:
+                if attempt == ATTEMPTS:
+                    raise
+                reason = type(exc).__name__
+            else:
+                if response.status_code not in TRANSIENT or attempt == ATTEMPTS:
+                    response.raise_for_status()
+                    return response
+                reason = str(response.status_code)
+                asked = response.headers.get("retry-after", "")
+                if asked.isdigit():
+                    wait = min(float(asked), MAX_WAIT_S)
+            log.warning("sandbox: %s from %s, trying again in %.0fs", reason, method, wait)
+            await asyncio.sleep(wait)
+        raise AssertionError("unreachable")  # pragma: no cover
+
     def _pytest_args(self, request: SandboxRequest) -> list[str]:
         paths = list(request.select) or ["."]  # relative to the suite; pytest runs inside it
         return [f"--timeout={request.limits.per_test_timeout_s}", *request.pytest_args, *paths]
 
     async def __call__(self, request: SandboxRequest) -> SandboxResult:
         started = time.monotonic()
-        created = await self.http.post(
+        created = await self._send(
+            "POST",
             f"{self.api_url}/api/sandbox/jobs",
             headers=self.headers,
             json={
@@ -88,7 +125,6 @@ class AcaSandbox:
                 "suite_b64": base64.b64encode(pack(request.tests_dir)).decode(),
             },
         )
-        created.raise_for_status()
         job = created.json()
         env = {
             "TARGET_BASE_URL": request.target.url,
@@ -112,20 +148,19 @@ class AcaSandbox:
                 }
             ]
         }
-        start = await self.http.post(
+        await self._send(
+            "POST",
             f"{ARM}{self.job_id}/start?api-version={ARM_API}",
             json=body,
             headers={"Authorization": f"Bearer {await self._arm_bearer()}"},
         )
-        start.raise_for_status()
 
         deadline = started + request.limits.timeout_s + 180  # job start-up takes a while
         result: dict[str, Any] | None = None
         while time.monotonic() < deadline:
-            status = await self.http.get(
-                f"{self.api_url}/api/sandbox/jobs/{job['job_id']}", headers=self.headers
+            status = await self._send(
+                "GET", f"{self.api_url}/api/sandbox/jobs/{job['job_id']}", headers=self.headers
             )
-            status.raise_for_status()
             data = status.json()
             if data["status"] == "done":
                 result = data["result"]

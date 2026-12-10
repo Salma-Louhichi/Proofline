@@ -186,3 +186,90 @@ async def test_default_credential_is_the_sync_one_run_in_a_thread(
     assert await sandbox._arm_bearer() == "arm-token"
     assert threads == [threads[0]]
     assert threads[0] != threading.main_thread().name
+
+
+def _sandbox(handler: Any) -> AcaSandbox:
+    return AcaSandbox(
+        api_url="http://api",
+        sandbox_token="sbx",
+        job_id="/jobs/runner",
+        image="i",
+        http=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        arm_token=FakeArmToken(),
+        poll_s=0,
+        retry_s=0,
+    )
+
+
+async def test_one_temporary_error_at_each_step_does_not_lose_the_run(tmp_path: Path) -> None:
+    seen: dict[str, int] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        key = f"{request.method} {request.url.path}"
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] == 1:
+            if request.method == "GET":
+                raise httpx.ConnectError("restarting", request=request)
+            return httpx.Response(500)
+        if key == "POST /api/sandbox/jobs":
+            return httpx.Response(201, json={"job_id": "j", "runner_token": "t"})
+        if key == "POST /jobs/runner/start":
+            return httpx.Response(202, json={})
+        return httpx.Response(
+            200, json={"status": "done", "result": {"exit_code": 0, "junit_xml": JUNIT}}
+        )
+
+    (tmp_path / "suite").mkdir()
+    result = await _sandbox(handler)(
+        SandboxRequest(tests_dir=tmp_path / "suite", artifacts_dir=tmp_path / "art", target=TARGET)
+    )
+    assert result.summary.passed == 1
+    assert set(seen.values()) == {2}
+
+
+@pytest.mark.parametrize(("code", "calls"), [(403, 1), (503, 5)])
+async def test_a_refusal_is_final_and_retries_are_bounded(code: int, calls: int) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(code)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await _sandbox(handler)._send("POST", "http://api/x")
+    assert len(seen) == calls
+
+
+def _runner(repo_root: Path) -> Any:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "remote_runner", repo_root / "runner" / "remote_runner.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module: Any = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.RETRY_S = 0
+    return module
+
+
+def test_the_job_posts_its_result_again_and_accepts_already_stored(
+    monkeypatch: pytest.MonkeyPatch, repo_root: Path
+) -> None:
+    import urllib.error
+
+    runner = _runner(repo_root)
+    monkeypatch.setenv("PROOFLINE_RUNNER_TOKEN", "t")
+    codes = [502, 409]
+
+    def urlopen(request: Any, timeout: int) -> Any:
+        raise urllib.error.HTTPError(request.full_url, codes.pop(0), "x", {}, None)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(runner.urllib.request, "urlopen", urlopen)
+    assert runner._request("http://api/result", b"{}") == b""
+    assert codes == []
+
+    codes[:] = [409]  # the first answer: another execution has already finished
+    with pytest.raises(urllib.error.HTTPError):
+        runner._request("http://api/result", b"{}")

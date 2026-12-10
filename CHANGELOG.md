@@ -19,6 +19,10 @@ Found by running the product for real and comparing its claims with its code.
 - **Test access** survives an application that forgets sessions (a reset, an
   expiry): a 401 signs in again and repeats the request once. The sandbox waits
   up to a minute for an application that sleeps when idle.
+- **Sandbox on Azure**: a temporary error (a 500 from Azure, an API restart) is
+  tried again for about half a minute; a single one used to fail the whole run.
+- **Test Author** is told at once about a name its test never defines (usually a
+  helper using a fixture it was not given); collecting tests cannot see it.
 - **Approvals**: an organization's API key can no longer approve, reject or
   decide; a signed-in reviewer does. Runs can be cancelled from their page.
 - **Triage**: the analyst sees the recorded requests; guessed pages, documented

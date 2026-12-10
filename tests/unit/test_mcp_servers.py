@@ -45,6 +45,10 @@ async def test_write_and_check_through_mcp(tmp_path: Path) -> None:
         by_name = {t.spec.name: t for t in tools}
         ok = await by_name["write_test"].handler({"path": "test_a.py", "content": "x = 1\n"})
         assert ok.startswith("ok: wrote test_a.py")
+        helper = await by_name["write_test"].handler(
+            {"path": "test_b.py", "content": "def get():\n    return api.get('/')\n"}
+        )
+        assert "`api` (line 2) is never defined" in str(helper)
         refused = await by_name["write_test"].handler({"path": "conftest.py", "content": ""})
         assert refused.startswith("error:")
         escape = await by_name["write_test"].handler({"path": "../test_x.py", "content": ""})
