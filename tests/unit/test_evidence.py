@@ -250,3 +250,20 @@ def test_a_guessed_page_is_a_broken_test_and_a_known_one_is_not() -> None:
     assert other is not None
     opened = _case(method="GET", path="/products", status=200, kind="page")
     assert contract.check(opened, OPENAPI, "http://shop", "") is None
+
+
+def test_a_documented_success_status_is_not_a_bug() -> None:
+    spec: dict[str, object] = {"paths": {"/api/test/reset": {"post": {"responses": {"204": {}}}},
+                      "/api/orders": {"post": {"responses": {"201": {}, "200": {}}}}}}  # fmt: skip
+    reset = _case(method="POST", path="/api/test/reset", status=204)
+    reset.message = "AssertionError: reset failed\nassert 204 == 200\n +  where 204 = ..."
+    verdict = contract.check(reset, spec, "http://shop")
+    assert verdict is not None
+    assert "expected 200 from POST /api/test/reset" in verdict.summary
+    # The requirement itself asks for 200: documents disagree, a person decides.
+    assert contract.check(reset, spec, "http://shop", criterion="answers 200") is None
+    order = _case(method="POST", path="/api/orders", status=200)
+    order.message = "assert 200 == 201"
+    assert contract.check(order, spec, "http://shop") is None  # both documented: may be a bug
+    order.message = "assert 200 == 422"  # accepted what it should refuse
+    assert contract.check(order, spec, "http://shop") is None

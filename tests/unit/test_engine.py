@@ -314,3 +314,19 @@ async def test_the_worker_decides_whether_there_is_a_browser_to_explore_with(
     assert run.sitemap is None
     assert "exploration_failed" not in [e.kind for e in await repo.events(run_id)]
     assert (await repo.story_status(run_id))["US-09:ui"].status == "done"
+
+
+async def test_operations_named_in_the_test_data_are_always_shown_to_the_author(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    run = await repo.get_run(await new_run(repo, registry))
+    engine = make_engine_for(repo, registry, tmp_path, ScriptedLLM([]), FakeSandbox())
+    query = "As a visitor, I want to create an account"
+    without = await engine._relevant_operations(run, query, limit=2)
+    assert "POST /api/test/reset" not in without
+    shown = await engine._relevant_operations(
+        run, query, limit=2, named_in="reset: POST /api/test/reset restores the seed data."
+    )
+    assert "POST /api/test/reset" in shown
+    assert "204:" in shown  # so nobody has to guess what it answers
+    assert "/api/orders/{order_id}" not in shown  # only what is named

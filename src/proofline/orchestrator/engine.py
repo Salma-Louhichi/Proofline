@@ -9,6 +9,7 @@ LLM spend is written after every call, so a crash never loses cost data.
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import traceback
 from collections.abc import Callable
@@ -457,7 +458,15 @@ class Engine:
         pages = Path(run.config["stories"]).read_text(encoding="utf-8")
         if run.sitemap is not None:
             pages += SiteMap.model_validate(run.sitemap).as_text()
-        return contract.check(case, self._contract(run), self._target(run).url, pages)
+        criterion_id = self._criterion_of(run, case)
+        criterion = self._inputs(run).stories.criteria.get(criterion_id or "")
+        return contract.check(
+            case,
+            self._contract(run),
+            self._target(run).url,
+            pages,
+            criterion.text if criterion else "",
+        )
 
     def _contract(self, run: Run) -> dict[str, Any]:
         """The full OpenAPI document (not the condensed one the agents read)."""
@@ -552,8 +561,14 @@ class Engine:
             run.id, RunState.PLANNING, indexed=True, cached=cached, chunks=len(chunks)
         )
 
-    async def _relevant_operations(self, run: Run, query: str, limit: int = 8) -> str:
-        """RAG: the API operations most relevant to a story, instead of the whole spec."""
+    async def _relevant_operations(
+        self, run: Run, query: str, limit: int = 8, named_in: str = ""
+    ) -> str:
+        """RAG: the API operations most relevant to a story, instead of the whole spec.
+
+        Operations the story or the test data name outright (a reset endpoint, say) are
+        always included: search ranks by the story and would miss them, and a test that
+        calls an operation it was not shown has to guess what it answers."""
         searcher = HybridSearch(
             self._chunks(run),
             store=self.vector_store,
@@ -561,7 +576,12 @@ class Engine:
             index=run.config.get("index"),
         )
         hits = await searcher.search(query, limit, kind="operation")
-        return "\n\n".join(c.text for _, c in hits)
+        found = [c.text for _, c in hits]
+        for key, text in openapi_operations(load_openapi(Path(run.config["openapi"]))):
+            path = re.escape(key.split(" ", 1)[1])
+            if re.search(rf"{path}(?![\w/{{-])", f"{query}\n{named_in}") and text not in found:
+                found.append(text)
+        return "\n\n".join(found)
 
     async def _plan(self, run: Run) -> None:
         source = run.config.get("reuse_suite_from")
@@ -695,7 +715,7 @@ class Engine:
         context = run.config.get("spec_context", "full")
         if context == "rag":
             query = inputs.stories.story_text(story_id) + "\n" + "\n".join(c.title for c in cases)
-            openapi_text = await self._relevant_operations(run, query)
+            openapi_text = await self._relevant_operations(run, query, named_in=test_data)
         elif context == "none":
             openapi_text = "(not provided)"
         else:

@@ -114,8 +114,38 @@ def _guessed_page(path: str, status: int, known: str) -> RuleVerdict | None:
     )
 
 
+_STATUS_ASSERT = re.compile(r"assert (2\d\d) == (2\d\d)\b")
+
+
+def _wrong_success(
+    case: CaseResult, exchange: HttpExchange, on_path: list[Operation], criterion: str
+) -> RuleVerdict | None:
+    """The test wanted one success status, the application gave another, and the
+    document says the application is right (200 expected from an operation that answers
+    204). Not when the criterion itself names the status: then the two disagree, and
+    that is for a person."""
+    compared = _STATUS_ASSERT.search(case.message or "")
+    if compared is None or int(compared.group(1)) != exchange.status:
+        return None
+    got, wanted = compared.groups()
+    method = exchange.method.upper()
+    op = next((op for op in on_path if op.method == method), None)
+    documented = (op.spec.get("responses") or {}) if op else {}
+    if got not in documented or wanted in documented or wanted in criterion:
+        return None
+    return RuleVerdict(
+        "test_bug",
+        f"the test expected {wanted} from {method} {exchange.path}, but the API description "
+        f"says it answers {got}, which it did",
+    )
+
+
 def check(
-    case: CaseResult, openapi: dict[str, Any], base_url: str, known_pages: str = ""
+    case: CaseResult,
+    openapi: dict[str, Any],
+    base_url: str,
+    known_pages: str = "",
+    criterion: str = "",
 ) -> RuleVerdict | None:
     exchange = case.last_exchange
     if exchange is None or exchange.status is None:
@@ -141,6 +171,9 @@ def check(
             f"the test called {method} {path}, but the API description only has "
             f"{documented} there (the application answered {exchange.status})",
         )
+    success = _wrong_success(case, exchange, on_path, criterion)
+    if success is not None:
+        return success
     if exchange.status in (400, 422):
         op = next((op for op in on_path if op.method == method), None)
         problems = body_problems(openapi, op, exchange.request_body) if op else []
