@@ -44,9 +44,11 @@ class AuthoredTests(BaseModel):
 SIGNED_IN = (
     "This project has test access configured. The sandbox also provides `auth_api`, an "
     "httpx.Client already signed in as the project's test account (same base URL as "
-    "`api`). Use `auth_api` for every request that needs a signed-in user. Do not call "
-    "the login endpoint yourself and do not invent credentials; use `api` only for "
-    "requests that must be anonymous."
+    "`api`). Use `auth_api` for every request that needs that signed-in user; it signs in "
+    "again by itself after a reset. Use `api` for requests that must be anonymous. Only "
+    "when a case needs another person (an administrator, a second customer), sign in as "
+    "one of the accounts in the test data, through the documented login operation, with "
+    "`api`. Never invent credentials."
 )
 
 
