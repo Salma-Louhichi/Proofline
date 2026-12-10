@@ -193,6 +193,26 @@ Tables: [weekly](results/weekly), [after the audit](results/2026-12-10/bench-aft
   generated tests that are valid, and what they cost.
 - Two of these runs were slowed by the laptop sleeping; minutes are indicative.
 
+### The same day, on Azure
+
+Whole runs on the deployed service, gpt-5-mini, against the sample shop without
+planted bugs and with test access. A correct run ends with no bug report.
+
+| Version | Passed at first run | Bug reports (all false) | Triage | Whole run | $ |
+| --- | --- | --- | --- | --- | --- |
+| Sessions lost after a reset, application asleep | 13 / 41 | – | – | – | – |
+| Sign-in again after a 401, wait for the application | 33 / 40 | – | failed: one 500 from Azure | – | – |
+| Temporary errors tried again | 31 / 42 | 1 | 25 min for 10 failures | 32 min | $0.21 |
+| The page is shown, files side by side (`triage.v3`) | 34 / 40 | **0** | 7 min for 5 failures | **14 min** | $0.13 |
+
+- **The one false report** counted the message "No products match your search."
+  as a product, because the analyst saw the address of the page and not the page.
+- **One run each.** Every run writes a new suite, so part of the difference is
+  chance: the last run also had half as many failures to look at. Per failure,
+  triage went from 2.5 to 1.4 minutes.
+- **Detection was not measured again** with `triage.v3`: the benchmark above is
+  from `triage.v2`.
+
 ## 2026-12-03: ablations
 
 Same benchmark and scoring as the full run above, each with one component
