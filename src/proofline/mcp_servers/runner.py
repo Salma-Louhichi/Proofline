@@ -25,6 +25,7 @@ from proofline.guardrails.paths import write_in_scope
 from proofline.guardrails.targets import Target
 from proofline.runner.aca import AcaSandbox
 from proofline.runner.models import CaseResult, RunSummary, SandboxResult
+from proofline.runner.names import undefined_names
 from proofline.runner.sandbox import (
     LOG_TAIL_CHARS,
     SandboxLimits,
@@ -147,6 +148,14 @@ def build_server(
                 write_in_scope(workspace, path, content)
             except PolicyViolation as exc:
                 raise ToolError(str(exc)) from exc
+            missing = undefined_names(content)
+            if missing:
+                names = ", ".join(f"`{name}` (line {line})" for name, line in missing)
+                return (
+                    f"wrote {path}, but it will fail with a NameError: {names} is never "
+                    "defined there. A fixture only exists in a function that lists it as a "
+                    "parameter; pass it on to the helpers that use it. Write the file again."
+                )
             return f"ok: wrote {path} ({len(content)} characters)"
 
         @server.tool()
