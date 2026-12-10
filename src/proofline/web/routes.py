@@ -322,6 +322,21 @@ async def _audit(app: App, person: Viewer, action: str, target: str, **detail: o
                            **detail)  # fmt: skip
 
 
+@router.post("/{run_id}/cancel", response_class=HTMLResponse)
+async def cancel_run(request: Request, run_id: str) -> Response:
+    """Stop a run: at once when no worker is on it, else at its next step."""
+    person = await require(request, "review", post=True)
+    app = _app(request)
+    try:
+        run = await app.repo.request_cancel(run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(404, "run not found") from exc
+    await _audit(app, person, "run.cancelled", f"run {run_id}")
+    done = run.state == "cancelled"
+    message = "Run cancelled." if done else "Cancelling: the run stops at the end of this step."
+    return await _page(request, run_id, person, message=message)
+
+
 @router.post("/{run_id}/plan", response_class=HTMLResponse)
 async def plan_decision(
     request: Request,

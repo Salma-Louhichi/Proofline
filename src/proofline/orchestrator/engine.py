@@ -411,7 +411,8 @@ class Engine:
         if org is None or not org.notify_sealed or org.notify_kind not in ("slack", "teams"):
             return
         bugs = len(await self.repo.bug_reports(run.id))
-        message = notify.message_for(run, org.name, self.settings.public_url or "", bugs)
+        known = sum(1 for f in await self.repo.failures(run.id) if f.status == "known")
+        message = notify.message_for(run, org.name, self.settings.public_url or "", bugs, known)
         if message is None:
             return
         try:
@@ -553,7 +554,7 @@ class Engine:
             run = await self.repo.get_run(run.id)
         if run.plan is None:
             carry = None
-            if not source:
+            if not source and not run.config.get("benchmark"):
                 previous = await history.previous_run(self.repo, run)
                 carry = await adapt.carry_over(self.repo, run, previous)
             inputs = self._inputs(run)
@@ -798,7 +799,9 @@ class Engine:
                     f"({rows[0].message or 'no answer'}). Check the project's base URL "
                     "and that the application is running."
                 )
-        quarantine = await memory.quarantined(self.repo, run)
+        # The benchmark scores each run on its own: nothing carried from earlier ones.
+        remembers = not run.config.get("benchmark")
+        quarantine = await memory.quarantined(self.repo, run) if remembers else set()
         for failure in rows:
             if failure.status == "open" and memory.test_key(failure.node_id) in quarantine:
                 # Known flaky: no reruns and no model, and it does not count as a failure.
@@ -853,7 +856,9 @@ class Engine:
                     continue
                 sig = memory.signature(found, failure.message)
                 criterion = self._criterion_of(run, found)
-                known = await memory.known_report(self.repo, run, criterion, sig)
+                known = (
+                    await memory.known_report(self.repo, run, criterion, sig) if remembers else None
+                )
                 if known is not None:
                     # Reported by an earlier run: link to it, do not report it again.
                     await self.repo.update_failure(

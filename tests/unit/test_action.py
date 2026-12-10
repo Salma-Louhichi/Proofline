@@ -164,3 +164,13 @@ def test_action_refuses_non_http_urls_and_missing_inputs(repo_root: Path, tmp_pa
     nothing = _action(repo_root, tmp_path, "http://127.0.0.1:9", PROOFLINE_PROJECT="")
     assert nothing.returncode != 0
     assert "give project" in nothing.stderr + nothing.stdout
+
+
+def test_known_bugs_keep_the_check_red(api: str, repo_root: Path, tmp_path: Path) -> None:
+    Api.run = {**RUN, "state": "completed"}
+    Api.review = {"bugs": [], "needs_human": [], "known": [{"summary": "total wrong (#3)"}]}
+    done = _action(repo_root, tmp_path, api)
+    assert done.returncode == 1
+    assert "1 already reported bug(s) still fail" in done.stdout
+    assert "No product bug found" not in done.stdout
+    assert "Still failing: total wrong (#3)" in done.stdout

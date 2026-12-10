@@ -209,6 +209,12 @@ async def _explain(repo: Repository, run: Run, state: RunState) -> tuple[str, st
         return ("The run was cancelled", run.stop_reason or "Someone stopped the run.")
     passed = summary.get("passed", 0)
     total = summary.get("total", 0)
+    known = sum(1 for f in await repo.failures(run.id) if f.status == "known")
+    if known:
+        return (
+            "Finished: reported bugs still fail",
+            f"{passed} of {total} tests passed. {known} failure(s) match bugs already reported.",
+        )
     return (
         "The run is finished",
         f"{passed} of {total} tests passed." if total else "Nothing more to do.",

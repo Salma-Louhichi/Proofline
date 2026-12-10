@@ -280,12 +280,27 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         dependencies=[Auth],
         tags=["runs"],
     )
-    async def cancel_run(run_id: str, app: AppDep) -> RunSummaryOut:
+    async def cancel_run(run_id: str, app: AppDep, caller: CallerDep) -> RunSummaryOut:
         """Ask the worker to stop the run and remove its sandbox containers."""
         await load(app, run_id)
-        return RunSummaryOut.of(await app.repo.request_cancel(run_id))
+        run = await app.repo.request_cancel(run_id)
+        await audit.record(app.repo, caller.org_id, caller.label, "run.cancelled", f"run {run_id}")
+        return RunSummaryOut.of(run)
 
     # -- review (gate 1 and gate 2) ------------------------------------------
+
+    def person_only(caller: Caller) -> None:
+        """Approvals belong to people: an organization's key is a machine, and a name
+        typed into a request proves nothing. The operator's API token may decide for
+        the default organization (local use, the CLI)."""
+        if caller.key_id is not None:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "API keys start and read runs; a signed-in reviewer decides, at /review/<run id>",
+            )
+
+    async def decided(app: App, caller: Caller, action: str, target: str, by: str) -> None:
+        await audit.record(app.repo, caller.org_id, caller.label, action, target, named=by)
 
     async def guarded(call: Any) -> Any:
         try:
@@ -305,6 +320,7 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
     async def plan_decision(
         run_id: str, body: PlanDecision, app: AppDep, caller: CallerDep
     ) -> RunSummaryOut:
+        person_only(caller)
         await guarded(
             review.decide_plan(
                 app.repo,
@@ -317,6 +333,7 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
                 approver_id=caller.key_id,
             )
         )
+        await decided(app, caller, f"plan.{body.decision}d", f"run {run_id}", body.approver)
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
     @api.post("/api/runs/{run_id}/bugs/{bug_id}/decision", dependencies=[Auth], tags=["review"])
@@ -324,6 +341,7 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
         run_id: str, bug_id: int, body: BugDecision, app: AppDep, caller: CallerDep
     ) -> RunSummaryOut:
         """Approve (optionally with an edited title/body) or reject a drafted bug report."""
+        person_only(caller)
         await guarded(
             review.decide_bug(
                 app.repo,
@@ -338,12 +356,16 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
                 approver_id=caller.key_id,
             )
         )
+        await decided(
+            app, caller, f"bug.{body.decision}d", f"run {run_id} report #{bug_id}", body.approver
+        )
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
     @api.post("/api/runs/{run_id}/test-pr/decision", dependencies=[Auth], tags=["review"])
     async def pr_decision(
         run_id: str, body: Decided, app: AppDep, caller: CallerDep
     ) -> RunSummaryOut:
+        person_only(caller)
         await guarded(
             review.decide_test_pr(
                 app.repo,
@@ -355,18 +377,22 @@ def create_app(app_state: App | None = None, settings: Settings | None = None) -
                 approver_id=caller.key_id,
             )
         )
+        await decided(app, caller, f"test_pr.{body.decision}d", f"run {run_id}", body.approver)
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
     @api.post(
         "/api/runs/{run_id}/failures/{failure_id}/verdict", dependencies=[Auth], tags=["review"]
     )
     async def failure_verdict(
-        run_id: str, failure_id: int, body: VerdictIn, app: AppDep
+        run_id: str, failure_id: int, body: VerdictIn, app: AppDep, caller: CallerDep
     ) -> RunSummaryOut:
         """Decide a failure the Triage Analyst was not sure about."""
+        person_only(caller)
         await guarded(
             review.resolve_failure(app.repo, run_id, failure_id, body.verdict, body.approver)
         )
+        await decided(app, caller, "failure.decided", f"run {run_id} failure #{failure_id}",
+                      body.approver)  # fmt: skip
         return RunSummaryOut.of(await app.repo.get_run(run_id))
 
     api.include_router(sandbox_routes.router)

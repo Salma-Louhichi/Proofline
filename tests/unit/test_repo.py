@@ -94,12 +94,23 @@ async def test_concurrent_claims_have_one_winner(repo: Repository) -> None:
 
 async def test_cancel_request(repo: Repository) -> None:
     run = await repo.create_run("shoplite", {})
-    assert (await repo.request_cancel(run.id)).cancel_requested
+    await repo.transition(run.id, RunState.INDEXING)  # a worker is on it: it stops at a step
+    asked = await repo.request_cancel(run.id)
+    assert asked.cancel_requested
+    assert asked.state == RunState.INDEXING
     await repo.request_cancel(run.id)  # idempotent
     assert [e.kind for e in await repo.events(run.id)].count("cancel_requested") == 1
     await repo.transition(run.id, RunState.CANCELLED, reason="cancel requested")
     finished = await repo.request_cancel(run.id)
     assert finished.state == RunState.CANCELLED
+
+
+async def test_a_queued_run_is_cancelled_at_once(repo: Repository) -> None:
+    run = await repo.create_run("shoplite", {})
+    cancelled = await repo.request_cancel(run.id)  # no worker may ever come for it
+    assert cancelled.state == RunState.CANCELLED
+    assert cancelled.finished_at is not None
+    assert await repo.claim("w1", 30) is None
 
 
 async def test_story_files_are_replaced_atomically(repo: Repository) -> None:

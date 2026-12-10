@@ -2,10 +2,15 @@
 
 - Known bugs (QA 5): a product failure on the same acceptance criterion, with
   the same signature as a report from an earlier run, is linked to that report
-  instead of producing a new one. Teams see a bug once, not once per run.
+  instead of producing a new one. Teams see a bug once, not once per run. If the
+  criterion passed in a run since that report, the bug came back: it is a
+  regression and is reported again.
 - Flaky quarantine (QA 7): a test triage judged flaky in at least
   ``QUARANTINE_AFTER`` of the project's last ``WINDOW`` runs is quarantined. Its
-  failures are counted as flaky at once, with no reruns and no model.
+  failures are counted as flaky at once, with no reruns and no model. Only
+  flakiness measured by reruns counts, never an earlier quarantine, so a
+  quarantine expires and the test is measured again: it cannot mute a test that
+  has started to fail for good.
 
 Generated test names change between runs (``test_tc014_discount_rounds``), so a
 test is known by its criterion and the name without the case number.
@@ -19,6 +24,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from proofline import history
 from proofline.storage.models import BugReport, Failure, Run
 
 if TYPE_CHECKING:
@@ -73,7 +79,35 @@ async def known_report(
             .order_by(BugReport.created_at.desc())
             .limit(50)
         )
-        return next((b for b in rows if (b.attachments or {}).get("signature") == sig), None)
+        found = next((b for b in rows if (b.attachments or {}).get("signature") == sig), None)
+    if found is None or await _passed_since(repo, run, found, criterion_id):
+        return None
+    return found
+
+
+async def _passed_since(repo: Repository, run: Run, report: BugReport, criterion_id: str) -> bool:
+    """Whether the criterion passed in a run between the report and this run."""
+    async with repo.session() as s:
+        reported = await s.get(Run, report.run_id)
+        if reported is None:
+            return False
+        between = list(
+            await s.scalars(
+                select(Run)
+                .where(
+                    _same_scope(run),  # type: ignore[arg-type]
+                    Run.created_at > reported.created_at,
+                    Run.created_at < run.created_at,
+                )
+                .order_by(Run.created_at.desc())
+                .limit(20)
+            )
+        )
+    for earlier in between:
+        result = await history.coverage(repo, earlier)
+        if result and any(c.id == criterion_id and c.status == "passing" for c in result.criteria):
+            return True
+    return False
 
 
 async def quarantined(repo: Repository, run: Run) -> set[str]:
@@ -91,7 +125,9 @@ async def quarantined(repo: Repository, run: Run) -> set[str]:
             return set()
         flaky = await s.execute(
             select(Failure.run_id, Failure.node_id).where(
-                Failure.run_id.in_(recent), Failure.verdict == "flaky"
+                Failure.run_id.in_(recent),
+                Failure.verdict == "flaky",
+                Failure.decided_by != "quarantine",
             )
         )
         runs_per_test: Counter[str] = Counter()

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -252,3 +253,33 @@ async def test_an_unreachable_provider_gives_a_clear_page_not_a_crash(
     assert response.status_code == 503
     assert "Sign-in is unavailable" in response.text
     assert "could not be reached" in response.text
+
+
+async def test_an_api_key_cannot_approve_and_a_reviewer_can_cancel(
+    client: httpx.AsyncClient, idp: FakeIdP, state: App
+) -> None:
+    await new_org(client, idp, "owner@acme.test", "Acme")
+    made = await client.post("/settings/api-keys", data={"name": "CI"}, headers=SAME)
+    key = re.findall(r"pl_[A-Za-z0-9_-]{20,}", made.text)[0]
+    await client.post("/settings/projects/sample", headers=SAME)
+    started = await client.post("/settings/projects/shoplite-sample/runs", headers=SAME)
+    run_id = started.headers["location"].removeprefix("/review/")
+    bearer = {"Authorization": f"Bearer {key}"}
+    assert (await client.get(f"/api/runs/{run_id}", headers=bearer)).status_code == 200
+    for path, body in [
+        ("plan/decision", {"decision": "approve", "approver": "The CEO"}),
+        ("bugs/1/decision", {"decision": "approve", "approver": "The CEO"}),
+        ("test-pr/decision", {"decision": "approve", "approver": "The CEO"}),
+        ("failures/1/verdict", {"verdict": "flaky", "approver": "The CEO"}),
+    ]:
+        refused = await client.post(f"/api/runs/{run_id}/{path}", json=body, headers=bearer)
+        assert refused.status_code == 403, path
+        assert "signed-in reviewer" in refused.text
+
+    page = await client.get(f"/review/{run_id}")
+    assert "Cancel run" in page.text
+    assert (await client.post(f"/review/{run_id}/cancel")).status_code == 403  # cross-site
+    cancelled = await client.post(f"/review/{run_id}/cancel", headers=SAME)
+    assert "Run cancelled" in cancelled.text
+    log = await client.get("/settings/audit", params={"action": "run."})
+    assert "run.cancelled" in log.text

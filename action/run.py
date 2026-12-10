@@ -110,6 +110,7 @@ def verdict(run: dict[str, Any], review: dict[str, Any] | None) -> tuple[bool, s
     """(passed, one line) for the check."""
     bugs = len((review or {}).get("bugs", []))
     humans = len((review or {}).get("needs_human", []))
+    known = len((review or {}).get("known", []))
     mode = env("PROOFLINE_FAIL_ON", "bugs")
     if run["state"] in BROKEN:
         why = run.get("stop_reason") or run["state"]
@@ -118,7 +119,11 @@ def verdict(run: dict[str, Any], review: dict[str, Any] | None) -> tuple[bool, s
         return True, "Still running after the time limit; see the review page"
     if bugs or humans:
         line = f"{bugs} bug report(s) and {humans} failure(s) wait for a human decision"
+        if known:
+            line += f"; {known} already reported bug(s) still fail"
         return mode != "bugs", line
+    if known:  # nothing new to decide, but the application is still broken
+        return mode != "bugs", f"{known} already reported bug(s) still fail, nothing new"
     return True, "No product bug found"
 
 
@@ -144,6 +149,8 @@ def summary(run: dict[str, Any], review: dict[str, Any] | None, line: str, ok: b
         ]
     if (review or {}).get("needs_human"):
         lines.append(f"- {len(review['needs_human'])} failure(s) need a human verdict")  # type: ignore[index]
+    for f in (review or {}).get("known", []):
+        lines.append(f"- Still failing: {f.get('summary') or f.get('node_id')}")
     lines += [
         "",
         f"[Review and approve]({base()}/review/{run['id']}) · "
@@ -178,7 +185,7 @@ def main() -> int:
             break
         time.sleep(poll)
     review = None
-    if run["state"] in {"awaiting_approval", "plan_review"}:
+    if run["state"] in PARKED_OR_DONE - BROKEN:
         review = api("GET", f"/api/runs/{run_id}/review")
     ok, line = verdict(run, review)
     text = summary(run, review, line, ok)
