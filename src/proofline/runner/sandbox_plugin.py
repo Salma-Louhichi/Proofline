@@ -385,6 +385,31 @@ def pytest_configure(config: pytest.Config) -> None:
         config.stash[_GUARD_KEY] = guard
 
 
+WAKE_UP_S = 60.0
+
+
+def wait_for_target(url: str, limit_s: float = WAKE_UP_S) -> bool:
+    """Wait until the application answers anything at all. One that sleeps when idle
+    takes a while to start, and the first tests would fail for that alone."""
+    import httpx
+
+    until = time.monotonic() + limit_s
+    while True:
+        try:
+            httpx.get(url, timeout=min(10.0, max(1.0, limit_s)))
+            return True
+        except httpx.HTTPError:
+            if time.monotonic() >= until:
+                return False  # the tests say so themselves, each with its evidence
+            time.sleep(1.0)
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    url = os.environ.get(BASE_URL_ENV)
+    if url and session.items and not session.config.option.collectonly:
+        wait_for_target(url)
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if os.environ.get(READ_ONLY_ENV) != "1":
         return
@@ -428,18 +453,10 @@ def _dig(data: Any, path: str) -> Any:
     return data
 
 
-@pytest.fixture(scope="session")
-def _access_header(target_url: str) -> tuple[str, str]:
-    """Sign in once per batch, as the project's test account."""
+def sign_in(access: dict[str, Any], target_url: str) -> str:
+    """The header value after signing in with the project's test account."""
     import httpx
 
-    raw = os.environ.get(ACCESS_ENV)
-    if not raw:
-        pytest.skip("this project has no test access configured (Settings → the project)")
-    access = json.loads(raw)
-    name = access.get("header_name") or "Authorization"
-    if access["mode"] == "header":
-        return name, access["header_value"]
     with httpx.Client(base_url=target_url, timeout=10.0) as client:
         response = client.post(access["login_path"], json=json.loads(access["login_body"]))
     if response.status_code >= 400:
@@ -457,13 +474,50 @@ def _access_header(target_url: str) -> tuple[str, str]:
             f"Proofline sandbox: the sign-in answer has no '{access.get('token_field')}' field",
             pytrace=False,
         )
-    scheme = (access.get("scheme") or "").strip()
-    return name, f"{scheme} {token}".strip()
+    return f"{(access.get('scheme') or '').strip()} {token}".strip()
+
+
+class _Session:
+    """The test account's session, shared by a batch. An application that resets its
+    data or expires sessions forgets it: a 401 signs in again and repeats the request
+    once. A request that is refused with a fresh session too is refused for real."""
+
+    def __init__(self, access: dict[str, Any], target_url: str) -> None:
+        self.access, self.target_url = access, target_url
+        self.name = access.get("header_name") or "Authorization"
+        self.renews = access["mode"] != "header"
+        self.value = sign_in(access, target_url) if self.renews else access["header_value"]
+
+    def auth(self) -> httpx.Auth:
+        import httpx
+
+        session = self
+
+        class SignedIn(httpx.Auth):
+            def auth_flow(
+                self, request: httpx.Request
+            ) -> Generator[httpx.Request, httpx.Response, None]:
+                request.headers[session.name] = session.value
+                response = yield request
+                if response.status_code == 401 and session.renews:
+                    session.value = sign_in(session.access, session.target_url)
+                    request.headers[session.name] = session.value
+                    yield request
+
+        return SignedIn()
+
+
+@pytest.fixture(scope="session")
+def _session(target_url: str) -> _Session:
+    raw = os.environ.get(ACCESS_ENV)
+    if not raw:
+        pytest.skip("this project has no test access configured (Settings → the project)")
+    return _Session(json.loads(raw), target_url)
 
 
 @pytest.fixture
 def auth_api(
-    target_url: str, request: pytest.FixtureRequest, _access_header: tuple[str, str]
+    target_url: str, request: pytest.FixtureRequest, _session: _Session
 ) -> Iterator[httpx.Client]:
     """Like ``api``, signed in as the project's test account."""
     import httpx
@@ -471,8 +525,7 @@ def auth_api(
     hooks = recorder(request.node)
     if os.environ.get(READ_ONLY_ENV) == "1":
         hooks["request"].insert(0, read_only_hook())
-    name, value = _access_header
     with httpx.Client(
-        base_url=target_url, timeout=10.0, event_hooks=hooks, headers={name: value}
+        base_url=target_url, timeout=10.0, event_hooks=hooks, auth=_session.auth()
     ) as client:
         yield client

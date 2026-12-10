@@ -16,6 +16,9 @@ Found by running the product for real and comparing its claims with its code.
   rejected is not drafted again every night.
 - **Azure**: the worker could not open test access, tracker tokens or chat
   webhooks (no session secret), and browser stories were always marked failed.
+- **Test access** survives an application that forgets sessions (a reset, an
+  expiry): a 401 signs in again and repeats the request once. The sandbox waits
+  up to a minute for an application that sleeps when idle.
 - **Approvals**: an organization's API key can no longer approve, reject or
   decide; a signed-in reviewer does. Runs can be cancelled from their page.
 - **Triage**: the analyst sees the recorded requests; guessed pages, documented

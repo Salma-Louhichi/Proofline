@@ -233,3 +233,79 @@ def test_without_access_auth_api_tests_are_skipped_and_bad_logins_fail_clearly(
     failed = pytester.runpytest_subprocess("-p", "proofline.runner.sandbox_plugin")
     failed.assert_outcomes(passed=1, errors=1)
     failed.stdout.fnmatch_lines(["*signing in with the project's test access failed*401*"])
+
+
+class Resetting(BaseHTTPRequestHandler):
+    """Like many test environments: a reset forgets every session."""
+
+    token = 0
+    valid = ""
+    logins = 0
+
+    def _send(self, status: int, body: object) -> None:
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/reset":
+            Resetting.valid = ""
+            self._send(200, {})
+            return
+        Resetting.logins += 1
+        Resetting.valid = f"Bearer t{Resetting.logins}"
+        self._send(200, {"access_token": f"t{Resetting.logins}"})
+
+    def do_GET(self) -> None:
+        ok = self.headers.get("Authorization") == Resetting.valid and self.path != "/forbidden"
+        self._send(200 if ok else 401, {})
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+def test_a_reset_that_forgets_sessions_does_not_lock_the_tests_out(
+    pytester: pytest.Pytester,
+) -> None:
+    Resetting.valid, Resetting.logins = "", 0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Resetting)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    pytester.makepyfile(
+        test_generated="""
+import pytest
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_after_reset(api, auth_api, n):
+    api.post("/reset")
+    assert auth_api.get("/me").status_code == 200
+    assert auth_api.get("/me").status_code == 200
+
+def test_really_refused(auth_api):
+    assert auth_api.get("/forbidden").status_code == 401
+"""
+    )
+    pytester._monkeypatch.setenv(sp.BASE_URL_ENV, f"http://127.0.0.1:{server.server_address[1]}")
+    access = {"mode": "login", "login_path": "/login", "login_body": "{}", "scheme": "Bearer"}
+    pytester._monkeypatch.setenv(sp.ACCESS_ENV, json.dumps(access))
+    result = pytester.runpytest_subprocess("-p", "proofline.runner.sandbox_plugin")
+    server.shutdown()
+    result.assert_outcomes(passed=4)
+    assert Resetting.logins == 5  # one to start, one per reset, one for the real refusal
+
+
+def test_the_sandbox_waits_for_an_application_that_is_waking_up() -> None:
+    import socket
+    import time
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert sp.wait_for_target(f"http://127.0.0.1:{port}", limit_s=0) is False
+
+    def start_late() -> None:
+        time.sleep(1.5)
+        ThreadingHTTPServer(("127.0.0.1", port), Server).serve_forever()
+
+    threading.Thread(target=start_late, daemon=True).start()
+    assert sp.wait_for_target(f"http://127.0.0.1:{port}", limit_s=20) is True
