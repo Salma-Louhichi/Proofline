@@ -214,7 +214,7 @@ async def test_api_only_plan_skips_exploration(
     assert llm.calls == 9
 
 
-async def test_failed_exploration_fails_only_the_ui_stories(
+async def test_failed_exploration_falls_back_to_the_stories(
     repo: Repository, registry: TargetRegistry, tmp_path: Path
 ) -> None:
     def explorer_breaks(messages: Sequence[Message], tools: Sequence[ToolSpec]) -> Step:
@@ -229,8 +229,7 @@ async def test_failed_exploration_fails_only_the_ui_stories(
     run = await make_engine_for(repo, registry, tmp_path, llm, FakeSandbox()).drive(run_id)
     assert run.state == RunState.COMPLETED
     status = await repo.story_status(run_id)
-    assert status["US-09:ui"].status == "failed"
-    assert "exploration failed" in (status["US-09:ui"].error or "")
+    assert status["US-09:ui"].status == "done"  # written from the story, without a site map
     assert status["US-08"].status == "done"
     assert "exploration_failed" in [e.kind for e in await repo.events(run_id)]
 
@@ -299,3 +298,35 @@ def test_a_connect_timeout_is_an_environment_problem() -> None:
     assert verdict.kind == "environment"
     read = from_message("httpx.ReadTimeout: timed out")  # the app answered too slowly
     assert read is None or read.kind != "environment"
+
+
+async def test_the_worker_decides_whether_there_is_a_browser_to_explore_with(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    """On Azure the web app wrote explore: true, and only the worker knows better."""
+    run_id = await new_run(repo, registry)
+    assert (await repo.get_run(run_id)).config["explore"] is True
+    engine = make_engine_for(
+        repo, registry, tmp_path, ScriptedLLM([PLAN, *[author] * 20]), FakeSandbox()
+    )
+    engine.settings = Settings(_env_file=None, sandbox_backend="aca")
+    run = await engine.drive(run_id)
+    assert run.sitemap is None
+    assert "exploration_failed" not in [e.kind for e in await repo.events(run_id)]
+    assert (await repo.story_status(run_id))["US-09:ui"].status == "done"
+
+
+async def test_operations_named_in_the_test_data_are_always_shown_to_the_author(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    run = await repo.get_run(await new_run(repo, registry))
+    engine = make_engine_for(repo, registry, tmp_path, ScriptedLLM([]), FakeSandbox())
+    query = "As a visitor, I want to create an account"
+    without = await engine._relevant_operations(run, query, limit=2)
+    assert "POST /api/test/reset" not in without
+    shown = await engine._relevant_operations(
+        run, query, limit=2, named_in="reset: POST /api/test/reset restores the seed data."
+    )
+    assert "POST /api/test/reset" in shown
+    assert "204:" in shown  # so nobody has to guess what it answers
+    assert "/api/orders/{order_id}" not in shown  # only what is named

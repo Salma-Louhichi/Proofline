@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from proofline.agents.planner import TestPlan
 from proofline.approvals import ApprovalClaims, content_hash, issue_content, pr_content, sign
@@ -38,6 +38,9 @@ class ReviewState(BaseModel):
     needs_human: list[dict[str, Any]]
     test_pr: dict[str, Any] | None
     complete: bool
+    known: list[dict[str, Any]] = Field(
+        default_factory=list
+    )  # reported by an earlier run, still failing
 
 
 def _sign(
@@ -110,7 +113,8 @@ def _failure_dict(f: Failure) -> dict[str, Any]:
 async def review_state(repo: Repository, run_id: str) -> ReviewState:
     run = await repo.get_run(run_id)
     bugs = await repo.bug_reports(run_id)
-    pending_humans = [f for f in await repo.failures(run_id) if f.status == "needs_human"]
+    failures = await repo.failures(run_id)
+    pending_humans = [f for f in failures if f.status == "needs_human"]
     pr = await _test_pr_item(repo, run)
     complete = (
         not any(b.status == "draft" for b in bugs)
@@ -125,6 +129,7 @@ async def review_state(repo: Repository, run_id: str) -> ReviewState:
         needs_human=[_failure_dict(f) for f in pending_humans],
         test_pr=pr,
         complete=complete,
+        known=[_failure_dict(f) for f in failures if f.status == "known"],
     )
 
 

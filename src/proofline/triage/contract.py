@@ -9,6 +9,7 @@ such failure becomes a bug report.
 from __future__ import annotations
 
 import json
+import operator
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -87,12 +88,42 @@ def body_problems(openapi: dict[str, Any], op: Operation, body: str) -> list[str
             if schema.get("additionalProperties") is False:
                 problems.append(f"field '{name}' is not in the schema")
             continue
-        expected = _resolve(openapi, properties[name]).get("type")
+        rule = _resolve(openapi, properties[name])
+        expected = rule.get("type")
         allowed = _JSON_TYPES.get(expected) if isinstance(expected, str) else None
         wrong = allowed is not None and not isinstance(value, allowed)
         if wrong or (expected in ("integer", "number") and isinstance(value, bool)):
             problems.append(f"field '{name}' should be {expected}")
+        else:
+            problems += _limits(name, value, rule)
     return problems
+
+
+def _limits(name: str, value: Any, rule: dict[str, Any]) -> list[str]:
+    """Number and length limits the document states for a field."""
+    if isinstance(value, bool):
+        return []
+    found = []
+    if isinstance(value, int | float):
+        for key, word, outside in (
+            ("maximum", "at most", operator.gt),
+            ("minimum", "at least", operator.lt),
+            ("exclusiveMaximum", "below", operator.ge),
+            ("exclusiveMinimum", "above", operator.le),
+        ):
+            limit = rule.get(key)
+            # Older documents write exclusiveMinimum: true; that is not a limit itself.
+            if isinstance(limit, bool) or not isinstance(limit, int | float):
+                continue
+            if outside(value, limit):
+                found.append(f"field '{name}' is {value}, the limit is {word} {limit:g}")
+    if isinstance(value, str) and value != "***":  # a masked secret has no length
+        longest, shortest = rule.get("maxLength"), rule.get("minLength")
+        if isinstance(longest, int) and len(value) > longest:
+            found.append(f"field '{name}' is longer than {longest} characters")
+        if isinstance(shortest, int) and len(value) < shortest:
+            found.append(f"field '{name}' is shorter than {shortest} characters")
+    return found
 
 
 def _relative(exchange: HttpExchange, base_url: str) -> str:
@@ -101,11 +132,58 @@ def _relative(exchange: HttpExchange, base_url: str) -> str:
     return path[len(prefix) :] or "/" if prefix and path.startswith(prefix) else path
 
 
-def check(case: CaseResult, openapi: dict[str, Any], base_url: str) -> RuleVerdict | None:
+def _guessed_page(path: str, status: int, known: str) -> RuleVerdict | None:
+    """A browser test that opened an address nobody told it about, and got a 404."""
+    if status != 404 or re.search(
+        rf"(?<![\w/]){re.escape(path.rstrip('/') or '/')}(?![\w/-])", known
+    ):
+        return None
+    return RuleVerdict(
+        "test_bug",
+        f"the test opened the page {path}, which neither the stories nor the site map "
+        "mention (the application answered 404)",
+    )
+
+
+_STATUS_ASSERT = re.compile(r"assert (2\d\d) == (2\d\d)\b")
+
+
+def _wrong_success(
+    case: CaseResult, exchange: HttpExchange, on_path: list[Operation], criterion: str
+) -> RuleVerdict | None:
+    """The test wanted one success status, the application gave another, and the
+    document says the application is right (200 expected from an operation that answers
+    204). Not when the criterion itself names the status: then the two disagree, and
+    that is for a person."""
+    compared = _STATUS_ASSERT.search(case.message or "")
+    if compared is None or int(compared.group(1)) != exchange.status:
+        return None
+    got, wanted = compared.groups()
+    method = exchange.method.upper()
+    op = next((op for op in on_path if op.method == method), None)
+    documented = (op.spec.get("responses") or {}) if op else {}
+    if got not in documented or wanted in documented or wanted in criterion:
+        return None
+    return RuleVerdict(
+        "test_bug",
+        f"the test expected {wanted} from {method} {exchange.path}, but the API description "
+        f"says it answers {got}, which it did",
+    )
+
+
+def check(
+    case: CaseResult,
+    openapi: dict[str, Any],
+    base_url: str,
+    known_pages: str = "",
+    criterion: str = "",
+) -> RuleVerdict | None:
     exchange = case.last_exchange
     if exchange is None or exchange.status is None:
         return None
     path = _relative(exchange, base_url)
+    if exchange.kind == "page":
+        return _guessed_page(path, exchange.status, known_pages)
     ops = operations(openapi)
     if not ops:
         return None
@@ -124,6 +202,9 @@ def check(case: CaseResult, openapi: dict[str, Any], base_url: str) -> RuleVerdi
             f"the test called {method} {path}, but the API description only has "
             f"{documented} there (the application answered {exchange.status})",
         )
+    success = _wrong_success(case, exchange, on_path, criterion)
+    if success is not None:
+        return success
     if exchange.status in (400, 422):
         op = next((op for op in on_path if op.method == method), None)
         problems = body_problems(openapi, op, exchange.request_body) if op else []

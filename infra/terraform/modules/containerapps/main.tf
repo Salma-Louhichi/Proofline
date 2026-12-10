@@ -135,8 +135,16 @@ resource "azurerm_container_app" "api" {
         name  = "PROOFLINE_TARGETS_FILE"
         value = "/app/targets.azure.yaml"
       }
+      env {
+        name  = "PROOFLINE_SANDBOX_BACKEND" # run settings depend on it (no Explorer on Azure)
+        value = "aca"
+      }
       # Sign-in: the address users reach (redirect URI, Secure cookies behind the
       # ingress), the session secret, and the identity provider when configured.
+      env {
+        name  = "PROOFLINE_PLATFORM_MONTHLY_USD"
+        value = tostring(var.platform_monthly_usd)
+      }
       env {
         name  = "PROOFLINE_DATA_REGION"
         value = var.data_region
@@ -206,7 +214,7 @@ resource "azurerm_container_app" "worker" {
   }
 
   dynamic "secret" {
-    for_each = { for k, v in local.kv_secrets : k => v if contains(["database-url", "llm-api-key", "search-api-key", "approval-public-key", "remote-sandbox-token", "tracker-github-token"], k) }
+    for_each = { for k, v in local.kv_secrets : k => v if contains(["database-url", "llm-api-key", "search-api-key", "approval-public-key", "remote-sandbox-token", "tracker-github-token", "session-secret"], k) }
     content {
       name                = secret.key
       key_vault_secret_id = secret.value
@@ -233,6 +241,8 @@ resource "azurerm_container_app" "worker" {
           PROOFLINE_SEARCH_API_KEY       = "search-api-key"
           PROOFLINE_APPROVAL_PUBLIC_KEY  = "approval-public-key"
           PROOFLINE_REMOTE_SANDBOX_TOKEN = "remote-sandbox-token"
+          # Opens what the web app sealed: test access, tracker tokens, chat webhooks.
+          PROOFLINE_SESSION_SECRET = "session-secret"
         }
         content {
           name        = env.key
@@ -257,6 +267,8 @@ resource "azurerm_container_app" "worker" {
           PROOFLINE_RUNNER_IMAGE                          = local.image["proofline-runner"]
           PROOFLINE_TARGETS_FILE                          = "/app/targets.azure.yaml"
           PROOFLINE_RUNS_DIR                              = "/tmp/runs"
+          PROOFLINE_PUBLIC_URL                            = local.public_url                   # links in chat messages
+          PROOFLINE_PLATFORM_MONTHLY_USD                  = tostring(var.platform_monthly_usd) # scheduled runs
           PROOFLINE_APPLICATIONINSIGHTS_CONNECTION_STRING = var.app_insights_connection_string
           AZURE_CLIENT_ID                                 = var.control_identity_client_id
         }

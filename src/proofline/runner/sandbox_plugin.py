@@ -251,6 +251,7 @@ class Exchange:
     method: str
     url: str
     path: str
+    kind: str = "api"  # "page": a browser test opened this address with page.goto
     request_body: str = ""
     status: int | None = None
     response_body: str = ""
@@ -336,6 +337,37 @@ def pytest_runtest_makereport(
         # JUnit writes the properties of the teardown report, copied from the item.
         item.user_properties.append((HTTP_PROPERTY, payload))
     return report
+
+
+@pytest.fixture(autouse=True)
+def _record_pages(request: pytest.FixtureRequest) -> None:
+    """Keep the addresses a browser test opens itself (``page.goto``) and what each
+    answered. Links it clicks are the application's own and are not recorded."""
+    if "page" not in request.fixturenames:
+        return
+    page = request.getfixturevalue("page")
+    original = getattr(page, "goto", None)
+    if original is None:
+        return
+    exchanges: list[Exchange] = request.node.stash.setdefault(_EXCHANGES, [])
+
+    def goto(url: str, **kwargs: Any) -> Any:
+        from urllib.parse import urlsplit
+
+        response = original(url, **kwargs)
+        if response is not None:
+            exchanges.append(
+                Exchange(
+                    method="GET",
+                    url=response.url,
+                    path=urlsplit(url).path or "/",
+                    kind="page",
+                    status=response.status,
+                )
+            )
+        return response
+
+    page.goto = goto
 
 
 # -- pytest hooks and fixtures -------------------------------------------------

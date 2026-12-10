@@ -127,6 +127,9 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
     previous = await history.previous_run(app.repo, run) if cov else None
     before = await history.coverage(app.repo, previous) if previous else None
     known = [f for f in await app.repo.failures(run.id) if f.status == "known"]
+    rejected_before = [
+        f for f in await app.repo.failures(run.id) if f.decided_by == "earlier rejection"
+    ]
     return templates.TemplateResponse(
         request,
         "run.html",
@@ -140,6 +143,7 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
             "comparison": history.compare(before, cov) if before and cov else None,
             "previous": previous,
             "known": known,
+            "rejected_before": rejected_before,
             "viewer": person,
             "reviewer": person.name,
             **extra,
@@ -320,6 +324,21 @@ async def _audit(app: App, person: Viewer, action: str, target: str, **detail: o
     if person.org is not None:
         await audit.record(app.repo, person.org.id, audit.actor_of(person), action, target,
                            **detail)  # fmt: skip
+
+
+@router.post("/{run_id}/cancel", response_class=HTMLResponse)
+async def cancel_run(request: Request, run_id: str) -> Response:
+    """Stop a run: at once when no worker is on it, else at its next step."""
+    person = await require(request, "review", post=True)
+    app = _app(request)
+    try:
+        run = await app.repo.request_cancel(run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(404, "run not found") from exc
+    await _audit(app, person, "run.cancelled", f"run {run_id}")
+    done = run.state == "cancelled"
+    message = "Run cancelled." if done else "Cancelling: the run stops at the end of this step."
+    return await _page(request, run_id, person, message=message)
 
 
 @router.post("/{run_id}/plan", response_class=HTMLResponse)

@@ -17,6 +17,7 @@
   <a href="/settings/usage"{% if tab == "usage" %} aria-current="page"{% endif %}>Usage</a>
   <a href="/settings/audit"{% if tab == "audit" %} aria-current="page"{% endif %}>Audit log</a>
   <a href="/settings/data"{% if tab == "data" %} aria-current="page"{% endif %}>Data</a>
+  {% if viewer.org.id == "org_default" %}<a href="/settings/demo-requests"{% if tab == "demo" %} aria-current="page"{% endif %}>Demo requests</a>{% endif %}
   {% endif %}
 </nav>
 {% if message %}<output class="notice">{{ icon("check") }}<span>{{ message }}</span></output>{% endif %}

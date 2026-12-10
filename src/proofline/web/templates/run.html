@@ -23,6 +23,8 @@
       <span class="ring" title="Checks for news every 5 seconds" aria-hidden="true"><svg viewBox="0 0 20 20"><circle class="track" cx="10" cy="10" r="8"/><circle class="sweep" cx="10" cy="10" r="8"/></svg></span>
       <span class="muted"><span data-elapsed-label>{{ live.elapsed_s|duration }}</span> so far · <span data-countdown>live</span></span>
       <button type="button" class="btn ghost sm notify" data-notify aria-pressed="false">{{ icon("bell") }}<span>Notify me when it ends</span></button>
+      {% if viewer.can_review %}{% if run.cancel_requested %}<span class="muted">cancelling…</span>{% else %}
+      <form class="inline" method="post" action="/review/{{ run.id }}/cancel"><button class="btn ghost sm" type="submit">{{ icon("x") }}<span>Cancel run</span></button></form>{% endif %}{% endif %}
     </div>
     {% endif %}
   </div>
@@ -171,6 +173,14 @@
   <div class="block-head"><h2 id="known">Already reported, still failing</h2><span class="count">{{ known|length }}</span></div>
   <p class="quiet">These failures match a bug reported by an earlier run of this project, so no new report was drafted.</p>
   <ul class="known">{% for f in known %}<li><span class="mono">{{ f.node_id.split("::")[-1] }}</span> · {{ f.summary }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if rejected_before %}
+<section class="block" aria-labelledby="dropped">
+  <div class="block-head"><h2 id="dropped">Not reported again</h2><span class="count">{{ rejected_before|length }}</span></div>
+  <p class="quiet">Your team rejected the same report before. The test is still worth fixing, or the story worth clarifying.</p>
+  <ul class="known">{% for f in rejected_before %}<li><span class="mono">{{ f.node_id.split("::")[-1] }}</span> · {{ f.summary }}</li>{% endfor %}</ul>
 </section>
 {% endif %}
 

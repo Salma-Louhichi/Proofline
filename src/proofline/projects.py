@@ -174,7 +174,8 @@ async def start_run(
             f"the domain of project '{project.slug}' is not verified; "
             "verify it in Settings → Projects first"
         )
-    remaining = await usage.check(repo, org)  # the month's runs and budget (QA 10)
+    # The month's runs and budget, and the operator's ceiling for everyone (QA 10).
+    remaining = await usage.check(repo, org, ceiling=settings.platform_monthly_usd)
     target = target_of(project, org)
     config = build_run_config(
         target, settings, options, inputs={"stories": project.stories, "openapi": project.openapi}

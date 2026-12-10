@@ -367,3 +367,15 @@ class DemoRequest(Base):
     company: Mapped[str] = mapped_column(String(120))
     team_size: Mapped[str] = mapped_column(String(20), default="")
     message: Mapped[str] = mapped_column(Text, default="")
+
+
+class ErasedSpend(Base):
+    """What a deleted organization had spent on models this month: an amount and a
+    date, nothing about whose. Without it, deleting an organization would reset the
+    operator's monthly ceiling (usage.py)."""
+
+    __tablename__ = "erased_spend"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(default=utcnow)
+    usd: Mapped[float] = mapped_column(Float)

@@ -262,9 +262,20 @@ class Repository:
             run = await s.get(Run, run_id, with_for_update=True)
             if run is None:
                 raise RunNotFoundError(run_id)
-            if RunState(run.state) not in TERMINAL and not run.cancel_requested:
+            state = RunState(run.state)
+            if state not in TERMINAL and not run.cancel_requested:
                 run.cancel_requested = True
                 s.add(RunEvent(run_id=run_id, kind="cancel_requested"))
+                if state is RunState.QUEUED or state in PARKED:
+                    # No worker is driving it (and none may come): it ends now.
+                    run.state, run.stop_reason = RunState.CANCELLED, "cancel requested"
+                    run.finished_at = utcnow()
+                    s.add(
+                        RunEvent(
+                            run_id=run_id, kind="transition", from_state=state,
+                            to_state=RunState.CANCELLED, detail={"reason": "cancel requested"},
+                        )
+                    )  # fmt: skip
         return run
 
     # -- leases -------------------------------------------------------------

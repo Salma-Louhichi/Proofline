@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 
 from proofline import tenancy
 from proofline.guardrails import PolicyViolation
-from proofline.storage.models import Run
+from proofline.storage.models import ErasedSpend, Run
 
 if TYPE_CHECKING:
     from proofline.storage.models import Organization
@@ -106,7 +106,30 @@ async def usage(repo: Repository, org: Organization, now: datetime | None = None
     return Usage(plan, int(row[0]), float(row[1]), cap, next_month(now))
 
 
-async def check(repo: Repository, org: Organization, now: datetime | None = None) -> float | None:
+async def platform_left(repo: Repository, ceiling: float, now: datetime) -> float:
+    """What is left this month of the operator's ceiling for all customers together."""
+    with tenancy.system():
+        async with repo.session() as s:
+            spent = await s.scalar(
+                select(func.coalesce(func.sum(Run.cost_usd), 0.0)).where(
+                    Run.org_id != tenancy.DEFAULT_ORG, Run.created_at >= month_start(now)
+                )
+            )
+            erased = await s.scalar(
+                select(func.coalesce(func.sum(ErasedSpend.usd), 0.0)).where(
+                    ErasedSpend.at >= month_start(now)
+                )
+            )
+    return max(0.0, ceiling - float(spent or 0.0) - float(erased or 0.0))
+
+
+async def check(
+    repo: Repository,
+    org: Organization,
+    now: datetime | None = None,
+    *,
+    ceiling: float | None = None,
+) -> float | None:
     """Refuse a run over the month's limits; else the budget left (None: no limit)."""
     if org.id == tenancy.DEFAULT_ORG:
         return None
@@ -122,4 +145,12 @@ async def check(repo: Repository, org: Organization, now: datetime | None = None
             f"{org.name} has used its ${used.cap_usd:.2f} model budget for this month. "
             f"It resets on {used.resets:%d %B}; an owner can raise the cap in Settings → Usage."
         )
-    return used.usd_left
+    if ceiling is None:
+        return used.usd_left
+    left = await platform_left(repo, ceiling, now or datetime.now(UTC))
+    if left <= 0.01:
+        raise UsageLimitError(
+            "This Proofline deployment has reached its model budget for the month. "
+            f"Runs start again on {used.resets:%d %B}."
+        )
+    return min(used.usd_left, left)

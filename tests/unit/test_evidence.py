@@ -205,3 +205,98 @@ def test_the_report_shows_the_real_request_and_the_replay() -> None:
     assert "answered 200, not 500" in reason
     assert "No HTTP exchange" in evidence.section(None, [])
     json.dumps(case.model_dump())  # stored with the run's execution
+
+
+PAGES = """
+import pytest
+
+class Response:
+    def __init__(self, url, status): self.url, self.status = url, status
+
+class Page:
+    def goto(self, url, **kwargs):
+        return Response("http://shop" + url, 404 if "products" in url else 200)
+
+@pytest.fixture
+def page():
+    return Page()
+
+def test_guess(page):
+    assert page.goto("/").status == 200
+    assert page.goto("/products?q=zz", timeout=5).status == 200
+"""
+
+
+def test_pages_a_browser_test_opens_are_recorded(pytester: pytest.Pytester, tmp_path: Path) -> None:
+    pytester.makepyfile(test_ui=PAGES)
+    junit = tmp_path / "junit.xml"
+    pytester.runpytest_subprocess("-p", "proofline.runner.sandbox_plugin", f"--junitxml={junit}")
+    [case] = parse_junit_file(junit)
+    assert [(e.kind, e.path, e.status) for e in case.http] == [
+        ("page", "/", 200),
+        ("page", "/products", 404),
+    ]
+
+
+def test_a_guessed_page_is_a_broken_test_and_a_known_one_is_not() -> None:
+    case = _case(method="GET", path="/products", status=404, kind="page")
+    guessed = contract.check(case, OPENAPI, "http://shop", "Search from the home page")
+    assert guessed is not None
+    assert guessed.kind == "test_bug"
+    assert "opened the page /products" in guessed.summary
+    for known in ("Open /products?q=x to search", "/products — Catalogue: list"):
+        assert contract.check(case, OPENAPI, "http://shop", known) is None  # it should exist
+    other = contract.check(case, OPENAPI, "http://shop", "see /products/{id} and /products-old")
+    assert other is not None
+    opened = _case(method="GET", path="/products", status=200, kind="page")
+    assert contract.check(opened, OPENAPI, "http://shop", "") is None
+
+
+def test_a_documented_success_status_is_not_a_bug() -> None:
+    spec: dict[str, object] = {"paths": {"/api/test/reset": {"post": {"responses": {"204": {}}}},
+                      "/api/orders": {"post": {"responses": {"201": {}, "200": {}}}}}}  # fmt: skip
+    reset = _case(method="POST", path="/api/test/reset", status=204)
+    reset.message = "AssertionError: reset failed\nassert 204 == 200\n +  where 204 = ..."
+    verdict = contract.check(reset, spec, "http://shop")
+    assert verdict is not None
+    assert "expected 200 from POST /api/test/reset" in verdict.summary
+    # The requirement itself asks for 200: documents disagree, a person decides.
+    assert contract.check(reset, spec, "http://shop", criterion="answers 200") is None
+    order = _case(method="POST", path="/api/orders", status=200)
+    order.message = "assert 200 == 201"
+    assert contract.check(order, spec, "http://shop") is None  # both documented: may be a bug
+    order.message = "assert 200 == 422"  # accepted what it should refuse
+    assert contract.check(order, spec, "http://shop") is None
+
+
+def test_values_over_the_documented_limits_are_the_tests_mistake() -> None:
+    schema = {"type": "object", "properties": {
+        "quantity": {"type": "integer", "minimum": 1, "maximum": 10},
+        "name": {"type": "string", "minLength": 2}, "price": {"type": "number",
+        "exclusiveMinimum": 0}, "password": {"type": "string", "minLength": 8}}}  # fmt: skip
+    body = {"requestBody": {"content": {"application/json": {"schema": schema}}}}
+    spec = {"paths": {"/api/cart/items": {"post": body}}}
+    sent = {"method": "POST", "path": "/api/cart/items", "status": 422}
+    for wrong, why in [
+        ('{"quantity": 12}', "quantity' is 12, the limit is at most 10"),
+        ('{"quantity": 0}', "at least 1"),
+        ('{"price": 0}', "above 0"),
+        ('{"name": "x"}', "shorter than 2"),
+    ]:
+        verdict = contract.check(_case(**sent, request_body=wrong), spec, "http://shop")
+        assert verdict is not None, wrong
+        assert why in verdict.summary
+    fine = _case(**sent, request_body='{"quantity": 10, "price": 0.5, "password": "***"}')
+    assert contract.check(fine, spec, "http://shop") is None  # refused although valid: look
+
+
+def test_the_analyst_reads_the_same_exchanges_as_the_reviewer() -> None:
+    from proofline.agents.triage import FailureContext
+
+    case = _case(method="PATCH", path="/api/cart/items/1", status=404,
+                 request_body='{"quantity":1}', replay_status=None,
+                 response_body='{"detail":"product is not in the cart"}')  # fmt: skip
+    prompt = FailureContext(run_id="r", node_id="t", requests=evidence.transcript(case)).as_prompt()
+    assert 'PATCH /api/cart/items/1 body {"quantity":1} -> 404' in prompt
+    assert "product is not in the cart" in prompt
+    assert evidence.transcript(None) == ""

@@ -15,13 +15,12 @@ user stories and its OpenAPI spec. It plans the tests, writes and runs API and U
 tests in a sandbox, triages the failures and drafts bug reports, then waits for a
 human to approve before anything is filed or merged.
 
-> **Status: v1.0.0.** Proofline plans tests from user stories and an OpenAPI
-> spec (retrieved with hybrid RAG), explores the UI in a sandboxed browser,
-> writes API and Playwright UI tests through MCP tool servers, runs them in a
-> sandbox, triages failures (reruns, rules, an analyst, a repair loop), drafts
-> bug reports and waits for a human to approve them. It is traced end to end
-> with OpenTelemetry and deploys to Azure with Terraform. Every number below
-> comes from a recorded run.
+> **Status.** The testing engine (v1.0.0) is measured on a benchmark of seeded
+> bugs, below. Since then it has become a product for several companies:
+> sign-in through their identity provider, projects, evidence on every bug
+> report, history across runs, CI checks, trackers, plans and an audit log
+> ([changelog](CHANGELOG.md), [roadmap](docs/roadmap.md)). It has not had an
+> outside customer yet.
 
 ![The Proofline landing page: QA agents that prove what they find](docs/images/landing.png)
 
@@ -76,6 +75,11 @@ reruns, triage and bug reporting; scored automatically against the answer key):
 | No Explorer | 13 / 20 | 16 | 58% | 27 / 37 | $0.23 | 28 |
 | No repair loop | 14 / 20 | 5 | 96% | 26 / 37 | $0.36 | 18 |
 | gpt-4.1-mini | 16 / 20 | 37 | 46% | 19 / 37 | $0.40 | 23 |
+
+Single runs, and the suite is written anew each time: three later runs found 14,
+15 and 18 bugs, with one or two wrong tests surviving on the healthy app. A
+wrong test is counted on each of the 20 variants, so those runs score 19 to 28
+false reports ([details](docs/results.md)).
 
 The ablations show why bugs found is never read alone: without RAG, or with a
 weaker model, the generated tests fail almost everywhere, so they "find" more
@@ -132,8 +136,8 @@ approve`, `proofline resume <id>`.
 Proofline serves several companies from one deployment. People sign in
 through their organization's identity provider (Entra ID, Auth0 or Okta,
 through OpenID Connect; see [.env.example](.env.example)). The first person
-creates the organization and invites the team as owners, admins, reviewers
-or viewers. An application to test is a **project**: its base URL, user
+creates the organization, owns it, and invites the team as reviewers (who
+start runs and decide) or viewers. An application to test is a **project**: its base URL, user
 stories and OpenAPI document, added under *Settings → Projects*. It runs only
 after the organization proves it controls the host, with a DNS TXT record or
 a file under `/.well-known/`. CI starts runs with an organization API key:
@@ -142,6 +146,22 @@ a file under `/.well-known/`. CI starts runs with an organization API key:
 curl -X POST https://<proofline>/api/runs -H "Authorization: Bearer pl_..." \
      -H 'content-type: application/json' -d '{"project": "checkout"}'
 ```
+
+What a team gets around a run:
+
+- **Evidence**: each report ends with the real request and response, masked,
+  and whether the failure reproduced on its own. Tests that call an endpoint or
+  page the application never described are broken tests, decided by code.
+- **History**: criteria newly failing, fixed and still failing since the last
+  run; known bugs linked instead of reported again; flaky tests quarantined;
+  unchanged stories keep their tests; a dashboard per project.
+- **Where the team works**: a [GitHub Action](action/README.md) with a check and
+  one comment per pull request, nightly runs, GitHub, Jira or Linear for
+  approved bugs, Slack or Teams messages, story import from tracker exports.
+- **Control**: monthly limits per plan and for the whole deployment, an audit
+  log to export, retention and erasure, [Stripe billing](docs/billing.md).
+
+Approving is for people: an API key starts and reads runs, and cannot decide.
 
 Each organization sees only its own runs, reports, projects and keys. The
 database enforces this with row-level security, and each run's tests use their
@@ -217,11 +237,14 @@ in from the first week, and each one has a test. Full model:
 ```text
 src/proofline/
   orchestrator/  run states, engine (resumable steps), worker (leases, cancel)
+  projects.py, domains.py, importers.py, adapt.py   customers' apps, proof of ownership,
+                 story import, tests carried over between runs
+  history.py, scheduling.py, notify.py, usage.py, billing.py, audit.py, retention.py
   rag/           chunks, BM25, embeddings, vector stores (file, pgvector, Azure AI Search)
   telemetry/     OpenTelemetry setup (Jaeger or Application Insights)
-  triage/        reruns and rules (no LLM)
+  triage/        reruns, rules, API contract, known bugs, quarantine, evidence (no LLM)
   review.py      human gates, signed approvals
-  web/           review pages (Jinja2 + HTMX)
+  web/           the app, the public site, sign-in (Jinja2 + HTMX)
   storage/       SQLAlchemy models, repository, Alembic migrations
   api/           FastAPI REST API
   mcp_servers/   runner-mcp (sandboxed execution), specs-mcp (requirements search),
@@ -273,6 +296,12 @@ tests/           unit and Docker integration tests
 - Results are single runs on one app (ShopLite). A second app was cut from
   scope ([roadmap](docs/roadmap.md)); LLM runs vary, so a difference of one
   or two bugs between configurations is within noise.
+- The Azure deployment has no internet egress. Customers can sign in, and CI can
+  call it, but it cannot send email or chat messages, file bugs in a tracker, or
+  reach a customer's application on the internet: there it tests the sample
+  shop ([azure.md](docs/azure.md)). With egress, all of these work.
+- The browser Explorer needs Docker, so on Azure browser tests are written from
+  the stories alone, which the "No Explorer" row above shows is less precise.
 - The Azure sandbox is weaker than the local one: one Container Apps
   environment per subscription means the runner job shares a subnet whose
   egress allowlist is made of coarse service tags ([ADR-012](docs/decisions/ADR-012-azure-sandbox.md)).

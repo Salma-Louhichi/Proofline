@@ -104,7 +104,7 @@
       <table>
         <caption class="visually-hidden">Benchmark results per configuration</caption>
         <thead>
-          <tr><th scope="col">Configuration</th><th scope="col" class="n">Bugs found</th><th scope="col" class="n">False reports</th><th scope="col" class="n">Valid tests</th><th scope="col" class="n">Criteria covered</th><th scope="col" class="n">Cost</th><th scope="col" class="n">Minutes</th></tr>
+          <tr><th scope="col">Configuration</th><th scope="col" class="n">Bugs found</th><th scope="col" class="n">False reports</th><th scope="col" class="n">Verdicts right</th><th scope="col" class="n">Criteria covered</th><th scope="col" class="n">Cost</th><th scope="col" class="n">Minutes</th></tr>
         </thead>
         <tbody>
           <tr class="lead"><td>Proofline, gpt-5-mini with RAG</td><td class="n">14 / 20</td><td class="n">3</td><td class="n">92%</td><td class="n">31 / 37</td><td class="n">$0.24</td><td class="n">15</td></tr>
@@ -117,6 +117,7 @@
       </table>
     </div>
     <p class="caption">Without RAG, tests guess the API and fail almost everywhere, so they "find" 19 bugs at the price of 45 false reports. That is why false reports are scored next to bugs found. <a href="{{ repo }}/blob/main/docs/results.md">Every run and its configuration</a></p>
+    <p class="caption">These are the runs of 30 November and 3 December. The suite is written anew each time, so results move: three later runs found 14 to 18 bugs, with one or two wrong reports on the healthy app, each repeated on every variant.</p>
   </div>
 </section>
 

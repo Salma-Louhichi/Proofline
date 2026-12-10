@@ -45,4 +45,6 @@ subscription refused it: **one Container Apps environment per subscription**
   there, approved items are published by the local tracker backend (files).
   GitHub publishing works from a local or CI worker.
 - The Explorer (Playwright MCP in Docker) is not available on Azure; UI tests
-  there are written from the stories (`explore: false`).
+  there are written from the stories (`explore: false`). The worker decides this,
+  since only it knows its sandbox; a page address the test guessed is then a
+  broken test, not a bug.

@@ -14,6 +14,21 @@ def _block(text: str) -> str:
     return f"```\n{text}\n```" if text else "_(empty)_"
 
 
+def transcript(case: CaseResult | None) -> str:
+    """The exchanges as plain lines, for the analyst: the same facts people see."""
+    lines = []
+    for e in case.http if case else []:
+        sent = f" body {e.request_body[:400]}" if e.request_body else ""
+        answer = e.status if e.status is not None else e.error or "no response"
+        said = f": {e.response_body[:500]}" if e.response_body else ""
+        opened = "opened page " if e.kind == "page" else ""
+        lines.append(f"{opened}{e.method} {e.path}{sent} -> {answer}{said}")
+    last = case.last_exchange if case else None
+    if last is not None and last.replay_status is not None:
+        lines.append(f"(the last request, sent again on its own, answered {last.replay_status})")
+    return "\n".join(lines)
+
+
 def replay_mismatch(exchange: HttpExchange | None) -> str | None:
     """Why a replay undermines the failure, if it does."""
     if exchange is None or exchange.replay_status is None or exchange.status is None:

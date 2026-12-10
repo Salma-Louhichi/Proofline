@@ -1,0 +1,16 @@
+{% extends "_settings.html" %}
+{% block title %}Demo requests · Proofline{% endblock %}
+{% block heading %}Demo requests{% endblock %}
+{% block sub %}From the public site, newest first. Only the operator's organization sees this page.{% endblock %}
+{% block panel %}
+{% if items %}
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">When (UTC)</th><th scope="col">Who</th><th scope="col">Company</th><th scope="col">Team</th><th scope="col">Message</th></tr></thead>
+    <tbody>{% for r in items %}<tr><td class="mono">{{ r.at|when }}</td><td>{{ r.name }}<br><a href="mailto:{{ r.email }}">{{ r.email }}</a></td><td>{{ r.company }}</td><td>{{ r.team_size }}</td><td>{{ r.message }}</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty"><strong>No requests yet</strong>They appear here when someone fills in the form at <a href="/demo">/demo</a>.</div>
+{% endif %}
+{% endblock %}

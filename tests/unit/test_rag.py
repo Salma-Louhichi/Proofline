@@ -124,7 +124,9 @@ async def test_indexing_is_cached_and_feeds_the_author(
     assert not indexing.detail["cached"]
     author_prompt = next(p for p in prompts if 'label="user story"' in p)
     openapi_part = author_prompt.split('<data label="openapi">')[1].split("</data>")[0]
-    assert openapi_part.count("\n\n") <= 7  # at most 8 retrieved operations, not all 14+
+    assert (
+        openapi_part.count("\n\n") <= 8
+    )  # the 8 found, plus the reset endpoint the test data names
 
     second = await new_run(repo, registry)
     await rag_engine(repo, registry, tmp_path, ScriptedLLM([API_ONLY, *[author] * 8])).drive(second)

@@ -58,6 +58,11 @@ variable "oidc_client_id" {
   type    = string
   default = ""
 }
+variable "platform_monthly_usd" {
+  description = "The most all customers together may spend on models in a month (sign-up is open)"
+  type        = number
+  default     = 20
+}
 variable "data_region" {
   description = "Where customer data is stored, as shown to customers"
   type        = string

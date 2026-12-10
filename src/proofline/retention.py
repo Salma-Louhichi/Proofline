@@ -18,15 +18,16 @@ import shutil
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
-from proofline import audit, tenancy
+from proofline import audit, tenancy, usage
 from proofline.orchestrator.states import TERMINAL
 from proofline.storage.models import (
     ApiKey,
     Approval,
     AuditEvent,
     BugReport,
+    ErasedSpend,
     Failure,
     Invitation,
     Membership,
@@ -94,6 +95,13 @@ async def delete_organization(app: App, org_id: str) -> None:
     with tenancy.system():
         async with app.repo.session() as s:
             run_ids = list(await s.scalars(select(Run.id).where(Run.org_id == org_id)))
+            spent = await s.scalar(
+                select(func.coalesce(func.sum(Run.cost_usd), 0.0)).where(
+                    Run.org_id == org_id, Run.created_at >= usage.month_start(datetime.now(UTC))
+                )
+            )
+            if spent:
+                s.add(ErasedSpend(usd=float(spent)))
         await _delete_runs(app.repo, run_ids, app.settings.runs_dir)
         async with app.repo.session() as s:
             for model in (Project, ApiKey, Invitation, Membership):

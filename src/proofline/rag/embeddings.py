@@ -29,7 +29,7 @@ class OpenAIEmbedder:
     def __init__(self, *, base_url: str, api_key: str, model: str, batch: int = 64) -> None:
         self.model = model
         self.batch = batch
-        self._sdk = AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=3)
+        self._sdk = AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=3, timeout=30.0)
         self.tokens_used = 0
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:

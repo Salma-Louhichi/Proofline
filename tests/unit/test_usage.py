@@ -122,3 +122,42 @@ async def test_the_operators_organization_has_no_limits(state: App) -> None:
             default = await s.get(Organization, tenancy.DEFAULT_ORG)
     assert default is not None
     assert await usage.check(state.repo, default) is None
+
+
+async def test_a_ceiling_bounds_what_all_customers_cost_together(state: App, idp: FakeIdP) -> None:
+    state.settings.platform_monthly_usd = 3.0
+    async with web_client(state) as client:
+        await new_org(client, idp, "owner@acme.test", "Acme")
+        await client.post("/settings/projects/sample", headers=SAME)
+        first = await client.post("/settings/projects/shoplite-sample/runs", headers=SAME)
+        assert first.status_code == 303
+        await _spend(state, 2.5)
+
+        await new_org(client, idp, "other@globex.test", "Globex")  # its own $5 is untouched
+        await client.post("/settings/projects/sample", headers=SAME)
+        second = await client.post("/settings/projects/shoplite-sample/runs", headers=SAME)
+        with tenancy.system():
+            run = await state.repo.get_run(second.headers["location"].removeprefix("/review/"))
+        assert run.config["max_usd"] == 0.5  # what is left for everyone
+        async with state.repo.session() as s:
+            with tenancy.system():
+                await s.execute(update(Run).where(Run.id == run.id).values(cost_usd=0.5))
+        refused = await client.post("/settings/projects/shoplite-sample/runs", headers=SAME)
+        assert "deployment has reached its model budget" in refused.text
+
+        # Deleting the organization does not give the money back.
+        await client.post("/settings/data/delete-organization", data={"confirm": "Globex"},
+                          headers=SAME)  # fmt: skip
+        left = await usage.platform_left(state.repo, 3.0, datetime.now(UTC))
+        assert left == pytest.approx(0.0)
+
+
+async def test_one_person_cannot_collect_free_budgets(state: App, idp: FakeIdP) -> None:
+    async with web_client(state) as client:
+        await new_org(client, idp, "owner@acme.test", "Acme")
+        for name in ("Two Ltd", "Three Ltd"):
+            made = await client.post("/onboarding", data={"name": name}, headers=SAME)
+            assert made.status_code == 303
+        fourth = await client.post("/onboarding", data={"name": "Four Ltd"}, headers=SAME)
+        assert fourth.status_code == 400
+        assert "already own 3 organizations on the Free plan" in fourth.text

@@ -47,7 +47,9 @@ class Message:
     link_label: str
 
 
-def message_for(run: Any, org_name: str, base_url: str, bugs: int) -> Message | None:
+def message_for(
+    run: Any, org_name: str, base_url: str, bugs: int, known: int = 0
+) -> Message | None:
     link = f"{base_url.rstrip('/')}/review/{run.id}"
     summary = (run.execution or {}).get("summary") or {}
     tests = (
@@ -58,10 +60,15 @@ def message_for(run: Any, org_name: str, base_url: str, bugs: int) -> Message | 
     state = str(run.state)
     if state == "awaiting_approval":
         title = f"{bugs} bug report(s) wait for review on {run.target}"
-        return Message(title, f"{org_name} · {tests} · cost ${run.cost_usd:.2f}", link, "Review")
+        more = f" · {known} already reported, still failing" if known else ""
+        return Message(title, f"{org_name} · {tests}{more} · cost ${run.cost_usd:.2f}", link,
+                       "Review")  # fmt: skip
     if state == "plan_review":
         return Message(f"A test plan for {run.target} waits for approval", org_name, link,
                        "Review the plan")  # fmt: skip
+    if state == "completed" and known:
+        return Message(f"{run.target}: {known} reported bug(s) still failing",
+                       f"{org_name} · {tests} · nothing new", link, "Open the run")  # fmt: skip
     if state == "completed":
         return Message(f"{run.target}: no product bug found", f"{org_name} · {tests}", link,
                        "Open the run")  # fmt: skip

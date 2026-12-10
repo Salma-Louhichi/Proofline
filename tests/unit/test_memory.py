@@ -60,14 +60,21 @@ async def test_a_bug_seen_again_is_linked_not_reported_again(
     assert (await repo.get_run(second)).state == "completed"  # nothing new to decide
 
 
-async def test_a_rejected_report_does_not_hide_the_bug_next_time(
+async def test_a_rejected_report_is_not_drafted_again_every_night(
     repo: Repository, registry: TargetRegistry, tmp_path: Path
 ) -> None:
     first = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
     [report] = await repo.bug_reports(first)
     await repo.update_bug_report(report.id, status="rejected")
-    second = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
-    assert len(await repo.bug_reports(second)) == 1
+    for _ in range(2):
+        run_id = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+        assert await repo.bug_reports(run_id) == []
+        [failure] = await repo.failures(run_id)
+        assert (failure.status, failure.decided_by) == ("dismissed", "earlier rejection")
+        assert f"#{report.id}" in (failure.summary or "")
+    await drive_new_run(repo, registry, tmp_path)  # it passes now...
+    back = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    assert len(await repo.bug_reports(back)) == 1  # ...and breaking again is news
 
 
 async def test_a_test_flaky_in_two_runs_is_quarantined_on_the_third(
@@ -89,3 +96,61 @@ async def test_a_test_flaky_in_two_runs_is_quarantined_on_the_third(
     assert not [r for r in sandbox.requests if r.select]  # no reruns spent on it
     assert await repo.bug_reports(run_id) == []
     assert run.state == "completed"
+
+
+async def test_a_bug_that_was_fixed_and_came_back_is_reported_again(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    await drive_new_run(repo, registry, tmp_path)  # fixed: the criterion passes
+    back = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    assert len(await repo.bug_reports(back)) == 1  # a regression, not an old story
+    after = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    assert await repo.bug_reports(after) == []  # and known from then on
+
+
+async def test_a_quarantine_expires_instead_of_muting_a_test_for_good(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    for _ in range(memory.QUARANTINE_AFTER):
+        await drive_new_run(repo, registry, tmp_path, flaky={"test_tc001_x"})
+    reported = []
+    for _ in range(memory.WINDOW):  # now it fails every time: a real bug
+        run_id = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+        reported += await repo.bug_reports(run_id)
+    assert len(reported) == 1
+
+
+async def test_benchmark_runs_remember_nothing(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    run_id = await new_run(repo, registry)
+    run = await repo.get_run(run_id)
+    await repo.update_run(run_id, config={**run.config, "benchmark": True})
+    llm = ScriptedLLM([API_ONLY, *[author] * 20])
+    engine = make_engine_for(
+        repo, registry, tmp_path / "b", llm, FakeSandbox(failing={"test_tc001_x"})
+    )
+    await engine.drive(run_id)
+    assert len(await repo.bug_reports(run_id)) == 1  # scored on its own
+    assert "suite_adapted" not in [e.kind for e in await repo.events(run_id)]
+
+
+async def test_a_run_with_only_known_bugs_never_says_all_is_well(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path
+) -> None:
+    from proofline.notify import message_for
+    from proofline.review import review_state
+    from proofline.web.live import live_state
+
+    await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    again = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    run = await repo.get_run(again)
+    assert run.state == "completed"
+    assert len((await review_state(repo, again)).known) == 1  # what the CI check reads
+    assert "still fail" in (await live_state(repo, run)).headline
+    message = message_for(run, "Acme", "https://p", 0, known=1)
+    assert message is not None
+    assert "no product bug" not in message.title
+    assert "1 reported bug(s) still failing" in message.title

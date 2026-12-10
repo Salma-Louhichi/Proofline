@@ -18,6 +18,8 @@ from proofline.llm.redaction import Redactor
 from proofline.llm.types import Completion, Message, ToolCall, ToolSpec, Usage
 from proofline.telemetry import tracer
 
+CALL_TIMEOUT_S = 120.0
+
 
 class LLMClient(Protocol):
     model: str
@@ -56,7 +58,11 @@ class OpenAICompatibleClient:
         self.reasoning_effort = reasoning_effort
         self.max_output_tokens = max_output_tokens
         # Rate limits (429) are retried with the SDK's backoff; 8 attempts ride out a busy minute.
-        self._sdk = sdk or AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=8)
+        # The library waits 10 minutes per attempt by default: one dead connection would
+        # freeze a run for an hour and a half. Answers take seconds; retry after two minutes.
+        self._sdk = sdk or AsyncOpenAI(
+            base_url=base_url, api_key=api_key, max_retries=8, timeout=CALL_TIMEOUT_S
+        )
 
     async def complete(
         self,
