@@ -56,7 +56,7 @@ from proofline.specs import StorySet, condense_openapi, load_openapi, openapi_op
 from proofline.storage.models import Organization, Project, utcnow
 from proofline.telemetry import tracer
 from proofline.triage import contract, evidence, memory
-from proofline.triage.rules import RERUNS, from_message, from_reruns
+from proofline.triage.rules import RERUNS, RuleVerdict, from_message, from_reruns
 
 if TYPE_CHECKING:
     from proofline.config import Settings
@@ -67,6 +67,14 @@ if TYPE_CHECKING:
     from proofline.storage.repo import Repository
 
 LLMFactory = Callable[[Budget, dict[str, Any]], LLMClient]
+
+
+NO_SITE_MAP = (
+    "(no site map: nobody explored the interface. Write the tests from the user story and "
+    'test data. Open only page addresses written there; otherwise start at "/" and follow '
+    "links and buttons by their visible names. Sign in through the login form, never by "
+    "setting tokens or storage.)"
+)
 
 
 class TargetUnreachableError(RuntimeError):
@@ -442,6 +450,15 @@ class Engine:
         access = open_access(self.settings, project) if project is not None else None
         return access.model_dump_json() if access is not None else None
 
+    def _broken(self, run: Run, case: CaseResult | None) -> RuleVerdict | None:
+        """Whether code can tell that the test, not the application, is wrong."""
+        if case is None:
+            return None
+        pages = Path(run.config["stories"]).read_text(encoding="utf-8")
+        if run.sitemap is not None:
+            pages += SiteMap.model_validate(run.sitemap).as_text()
+        return contract.check(case, self._contract(run), self._target(run).url, pages)
+
     def _contract(self, run: Run) -> dict[str, Any]:
         """The full OpenAPI document (not the condensed one the agents read)."""
         loaded: dict[str, Any] = load_openapi(Path(run.config["openapi"]))
@@ -593,7 +610,11 @@ class Engine:
     async def _explore(self, run: Run) -> None:
         assert run.plan is not None
         ui_cases = [c for c in TestPlan.model_validate(run.plan).cases if c.type == "ui"]
-        if not ui_cases or run.sitemap is not None or not run.config.get("explore", True):
+        # Only the worker knows whether it has Docker for the browser (Azure does not):
+        # the web app that created the run may not (ADR-012).
+        no_browser = self.settings is not None and self.settings.sandbox_backend != "docker"
+        explore_it = run.config.get("explore", True) and not no_browser
+        if not ui_cases or run.sitemap is not None or not explore_it:
             await self.repo.transition(run.id, RunState.AUTHORING, explored=bool(run.sitemap))
             return
         budget = self._budget(run)
@@ -667,16 +688,9 @@ class Engine:
         story_id, _, kind = key.partition(":")
         folder = story_id.lower().replace("-", "") + ("_ui" if kind == "ui" else "")
         sitemap_text: str | None = None
-        if kind == "ui" and not run.config.get("explore", True):
-            sitemap_text = (
-                "(no site map: write the UI tests from the user story and test data only)"
-            )
+        if kind == "ui" and run.sitemap is None:
+            sitemap_text = NO_SITE_MAP
         elif kind == "ui":
-            if run.sitemap is None:
-                await self.repo.save_story(
-                    run.id, key, files={}, case_ids={}, error="no site map (exploration failed)"
-                )
-                return
             sitemap_text = SiteMap.model_validate(run.sitemap).as_text()
         context = run.config.get("spec_context", "full")
         if context == "rag":
@@ -824,12 +838,10 @@ class Engine:
                 continue
             found = by_node.get(failure.node_id)
             outcomes = [Outcome(o) for o in failure.reruns.get("outcomes", [])]
-            rule = (
-                from_reruns(outcomes)
-                or from_message(failure.message, found.details if found else None)
-                or (contract.check(found, self._contract(run), self._target(run).url)
-                    if found else None)
-            )  # fmt: skip
+            rule = from_reruns(outcomes) or from_message(
+                failure.message, found.details if found else None
+            )
+            broken = self._broken(run, found) if rule is None else None
             if rule is not None:
                 await self.repo.update_failure(
                     failure.id,
@@ -842,7 +854,9 @@ class Engine:
                 continue
             if budget is None:
                 budget = self._budget(run)
-            await self._analyse_and_repair(run, failure, found, budget)
+            latest = await self._analyse_and_repair(run, failure, found, budget, broken)
+            if latest is not None:  # the evidence of the repaired test, not of the broken one
+                by_node[failure.node_id] = latest
 
         for failure in await self.repo.failures(run.id):
             if failure.verdict == "product_bug" and failure.status == "confirmed":
@@ -938,41 +952,52 @@ class Engine:
         return sorted(str(p.relative_to(self.run_dir(run))) for p in found)[:6]
 
     async def _analyse_and_repair(
-        self, run: Run, failure: Failure, case: CaseResult | None, budget: Budget
-    ) -> None:
+        self,
+        run: Run,
+        failure: Failure,
+        case: CaseResult | None,
+        budget: Budget,
+        broken: RuleVerdict | None = None,
+    ) -> CaseResult | None:
+        """The model's verdict, and repairs while the test is the problem. ``broken``:
+        code already knows it is (contract.py), so the model is not asked. Returns the
+        last result of the test."""
         client = self.llm_factory(budget, run.config)
         message, details = failure.message or "", (case.details if case else "") or ""
         attempts = failure.repair_attempts
         max_repairs = run.config.get("max_repairs", 3)
         while True:
             context = await self._context(run, failure, case, message, details)
-            try:
-                async with mcp_tools(self.servers.specs(run=run), allow=TRIAGE_TOOLS) as tools:
-                    analysed = await analyse(
-                        client=client, budget=budget, context=context, tools=tools
+            if broken is not None:
+                verdict = Verdict(kind="test_bug", confidence=1.0, summary=broken.summary)
+            else:
+                try:
+                    async with mcp_tools(self.servers.specs(run=run), allow=TRIAGE_TOOLS) as tools:
+                        analysed = await analyse(
+                            client=client, budget=budget, context=context, tools=tools
+                        )
+                        verdict = analysed.output
+                except AgentError as exc:
+                    await self.repo.update_failure(
+                        failure.id,
+                        status="needs_human",
+                        summary=f"triage failed: {exc}"[:2000],
+                        decided_by="analyst",
                     )
-                    verdict = analysed.output
-            except AgentError as exc:
-                await self.repo.update_failure(
-                    failure.id,
-                    status="needs_human",
-                    summary=f"triage failed: {exc}"[:2000],
-                    decided_by="analyst",
-                )
-                return
-            await self._note_injections(run, "triage", analysed.injections)
+                    return case
+                await self._note_injections(run, "triage", analysed.injections)
             fields = {
                 "verdict": verdict.kind,
                 "confidence": verdict.confidence,
                 "summary": verdict.summary,
-                "decided_by": "analyst",
+                "decided_by": "rules" if broken is not None else "analyst",
             }
             if verdict.confidence < HUMAN_THRESHOLD:
                 await self.repo.update_failure(failure.id, status="needs_human", **fields)
-                return
+                return case
             if verdict.kind == "product_bug" or attempts >= max_repairs or case is None:
                 await self.repo.update_failure(failure.id, status="confirmed", **fields)
-                return
+                return case
             attempts += 1
             await self.repo.update_failure(failure.id, repair_attempts=attempts, **fields)
             outcome = await self._repair(run, failure, case, verdict, context, client, budget)
@@ -982,9 +1007,10 @@ class Engine:
                     status="repaired",
                     summary=f"{verdict.summary} (repaired in {attempts} attempt(s))",
                 )
-                return
+                return outcome
             if outcome is not None:
-                message, details = outcome.message or "", outcome.details or ""
+                case, message, details = outcome, outcome.message or "", outcome.details or ""
+                broken = self._broken(run, outcome)
 
     async def _repair(
         self,

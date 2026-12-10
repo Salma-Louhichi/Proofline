@@ -47,7 +47,9 @@ def test_key(node_id: str) -> str:
 def signature(case: CaseResult | None, message: str | None) -> str:
     """The shape of a failure, without the values that change between runs."""
     exchange = case.last_exchange if case else None
-    if exchange is not None and exchange.status is not None:
+    # A page that opened fine says nothing about what failed on it: the message does.
+    told = exchange is not None and (exchange.kind == "api" or (exchange.status or 0) >= 400)
+    if exchange is not None and told and exchange.status is not None:
         path = _NUMERIC_SEGMENT.sub("/{id}", exchange.path)
         return f"http {exchange.method.upper()} {path} {exchange.status}"
     text = " ".join((message or "").split())[:200].lower()

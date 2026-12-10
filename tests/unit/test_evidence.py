@@ -205,3 +205,48 @@ def test_the_report_shows_the_real_request_and_the_replay() -> None:
     assert "answered 200, not 500" in reason
     assert "No HTTP exchange" in evidence.section(None, [])
     json.dumps(case.model_dump())  # stored with the run's execution
+
+
+PAGES = """
+import pytest
+
+class Response:
+    def __init__(self, url, status): self.url, self.status = url, status
+
+class Page:
+    def goto(self, url, **kwargs):
+        return Response("http://shop" + url, 404 if "products" in url else 200)
+
+@pytest.fixture
+def page():
+    return Page()
+
+def test_guess(page):
+    assert page.goto("/").status == 200
+    assert page.goto("/products?q=zz", timeout=5).status == 200
+"""
+
+
+def test_pages_a_browser_test_opens_are_recorded(pytester: pytest.Pytester, tmp_path: Path) -> None:
+    pytester.makepyfile(test_ui=PAGES)
+    junit = tmp_path / "junit.xml"
+    pytester.runpytest_subprocess("-p", "proofline.runner.sandbox_plugin", f"--junitxml={junit}")
+    [case] = parse_junit_file(junit)
+    assert [(e.kind, e.path, e.status) for e in case.http] == [
+        ("page", "/", 200),
+        ("page", "/products", 404),
+    ]
+
+
+def test_a_guessed_page_is_a_broken_test_and_a_known_one_is_not() -> None:
+    case = _case(method="GET", path="/products", status=404, kind="page")
+    guessed = contract.check(case, OPENAPI, "http://shop", "Search from the home page")
+    assert guessed is not None
+    assert guessed.kind == "test_bug"
+    assert "opened the page /products" in guessed.summary
+    for known in ("Open /products?q=x to search", "/products — Catalogue: list"):
+        assert contract.check(case, OPENAPI, "http://shop", known) is None  # it should exist
+    other = contract.check(case, OPENAPI, "http://shop", "see /products/{id} and /products-old")
+    assert other is not None
+    opened = _case(method="GET", path="/products", status=200, kind="page")
+    assert contract.check(opened, OPENAPI, "http://shop", "") is None

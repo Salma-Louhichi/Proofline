@@ -101,11 +101,28 @@ def _relative(exchange: HttpExchange, base_url: str) -> str:
     return path[len(prefix) :] or "/" if prefix and path.startswith(prefix) else path
 
 
-def check(case: CaseResult, openapi: dict[str, Any], base_url: str) -> RuleVerdict | None:
+def _guessed_page(path: str, status: int, known: str) -> RuleVerdict | None:
+    """A browser test that opened an address nobody told it about, and got a 404."""
+    if status != 404 or re.search(
+        rf"(?<![\w/]){re.escape(path.rstrip('/') or '/')}(?![\w/-])", known
+    ):
+        return None
+    return RuleVerdict(
+        "test_bug",
+        f"the test opened the page {path}, which neither the stories nor the site map "
+        "mention (the application answered 404)",
+    )
+
+
+def check(
+    case: CaseResult, openapi: dict[str, Any], base_url: str, known_pages: str = ""
+) -> RuleVerdict | None:
     exchange = case.last_exchange
     if exchange is None or exchange.status is None:
         return None
     path = _relative(exchange, base_url)
+    if exchange.kind == "page":
+        return _guessed_page(path, exchange.status, known_pages)
     ops = operations(openapi)
     if not ops:
         return None

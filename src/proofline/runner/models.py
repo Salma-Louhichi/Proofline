@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
@@ -36,6 +37,7 @@ class HttpExchange(BaseModel):
     method: str = Field(max_length=10)
     url: str = Field(max_length=2000)
     path: str = Field(max_length=2000)
+    kind: Literal["api", "page"] = "api"
     request_body: str = Field(default="", max_length=4000)
     status: int | None = None
     response_body: str = Field(default="", max_length=4000)
