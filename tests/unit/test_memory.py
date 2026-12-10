@@ -60,14 +60,21 @@ async def test_a_bug_seen_again_is_linked_not_reported_again(
     assert (await repo.get_run(second)).state == "completed"  # nothing new to decide
 
 
-async def test_a_rejected_report_does_not_hide_the_bug_next_time(
+async def test_a_rejected_report_is_not_drafted_again_every_night(
     repo: Repository, registry: TargetRegistry, tmp_path: Path
 ) -> None:
     first = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
     [report] = await repo.bug_reports(first)
     await repo.update_bug_report(report.id, status="rejected")
-    second = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
-    assert len(await repo.bug_reports(second)) == 1
+    for _ in range(2):
+        run_id = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+        assert await repo.bug_reports(run_id) == []
+        [failure] = await repo.failures(run_id)
+        assert (failure.status, failure.decided_by) == ("dismissed", "earlier rejection")
+        assert f"#{report.id}" in (failure.summary or "")
+    await drive_new_run(repo, registry, tmp_path)  # it passes now...
+    back = await drive_new_run(repo, registry, tmp_path, failing={"test_tc001_x"})
+    assert len(await repo.bug_reports(back)) == 1  # ...and breaking again is news
 
 
 async def test_a_test_flaky_in_two_runs_is_quarantined_on_the_third(

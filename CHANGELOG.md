@@ -6,6 +6,27 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Audit of 2026-12-10
+
+Found by running the product for real and comparing its claims with its code.
+
+- **Signals**: a run whose only failures are already reported bugs no longer
+  passes the GitHub check or says "no product bug found"; a bug that was fixed
+  and came back is reported again; quarantine expires; a report a reviewer
+  rejected is not drafted again every night.
+- **Azure**: the worker could not open test access, tracker tokens or chat
+  webhooks (no session secret), and browser stories were always marked failed.
+- **Approvals**: an organization's API key can no longer approve, reject or
+  decide; a signed-in reviewer does. Runs can be cancelled from their page.
+- **Triage**: the analyst sees the recorded requests; guessed pages, documented
+  success statuses and values over documented limits are the test's mistake, by
+  code; broken tests found by code are repaired; the Test Author always sees
+  the operations the test data names.
+- **Costs**: a monthly ceiling for all customers together
+  (`PROOFLINE_PLATFORM_MONTHLY_USD`), three Free organizations per person, and
+  model calls that give up after two minutes.
+- Demo requests are readable in the operator's organization.
+
 ### Added
 
 - A public site: pricing (from the plans in code), security (the controls,

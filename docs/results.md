@@ -165,6 +165,34 @@ Full table: [bench-full](results/2026-11-30/bench-full.md).
 - Cost: $0.21 to generate the suite (once) plus about $0.003 per variant for
   triage and reports.
 
+## 2026-12-10: after the audit
+
+Full benchmark again, gpt-5-mini, now with `triage.v2`. The weekly run of
+7 December (the code before the evidence and contract checks) is the baseline.
+
+| Configuration | Bugs found | False reports | Distinct wrong tests | Valid at first run | After repair | $ | Minutes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Weekly, 7 Dec (before) | 15 / 20 | 19 | 1 | 34 / 41 | 39 / 41 | $0.34 | 16 |
+| Operations named in the test data are shown | 18 / 20 | 28 | 2 | 34 / 42 | 39 / 42 | $0.50 | 30 |
+| The analyst also sees the recorded requests | 14 / 20 | 19 | 1 | **40 / 45** | **44 / 45** | $0.26 | 15 |
+
+Tables: [weekly](results/weekly), [after the audit](results/2026-12-10/bench-after-audit.md),
+[evidence to the analyst](results/2026-12-10/bench-evidence-to-analyst.md).
+"Distinct wrong tests" is the number of false reports on the clean app.
+
+- **False reports are counted per variant.** One wrong test that survives on the
+  clean app is wrong on all 20 variants, so it counts about 20 times. In use,
+  a team rejects it once.
+- **The evidence had not reached the analyst.** It judged from `assert 404 == 200`
+  while the sandbox had recorded "product is not in the cart". Shown the
+  requests, it got every API failure on the clean app right, and the last one
+  wrong is a browser test.
+- **Not comparable to the 14 / 20 and 3 false reports of 30 November** as an
+  improvement or a decline in detection: each run writes a new suite, and 14 to
+  18 bugs is what that varies by. What moved beyond noise is the share of
+  generated tests that are valid, and what they cost.
+- Two of these runs were slowed by the laptop sleeping; minutes are indicative.
+
 ## 2026-12-03: ablations
 
 Same benchmark and scoring as the full run above, each with one component

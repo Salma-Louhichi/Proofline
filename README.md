@@ -76,6 +76,11 @@ reruns, triage and bug reporting; scored automatically against the answer key):
 | No repair loop | 14 / 20 | 5 | 96% | 26 / 37 | $0.36 | 18 |
 | gpt-4.1-mini | 16 / 20 | 37 | 46% | 19 / 37 | $0.40 | 23 |
 
+Single runs, and the suite is written anew each time: three later runs found 14,
+15 and 18 bugs, with one or two wrong tests surviving on the healthy app. A
+wrong test is counted on each of the 20 variants, so those runs score 19 to 28
+false reports ([details](docs/results.md)).
+
 The ablations show why bugs found is never read alone: without RAG, or with a
 weaker model, the generated tests fail almost everywhere, so they "find" more
 seeded bugs while flooding the reviewer with false reports. The full

@@ -176,6 +176,14 @@
 </section>
 {% endif %}
 
+{% if rejected_before %}
+<section class="block" aria-labelledby="dropped">
+  <div class="block-head"><h2 id="dropped">Not reported again</h2><span class="count">{{ rejected_before|length }}</span></div>
+  <p class="quiet">Your team rejected the same report before. The test is still worth fixing, or the story worth clarifying.</p>
+  <ul class="known">{% for f in rejected_before %}<li><span class="mono">{{ f.node_id.split("::")[-1] }}</span> · {{ f.summary }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
 <section class="block" aria-labelledby="bugs">
   <div class="block-head"><h2 id="bugs">Bug reports</h2><span class="count">{{ review.bugs|length }}</span></div>
   {% for bug in review.bugs %}{% set editable = awaiting %}{% include "bug_card.html" %}

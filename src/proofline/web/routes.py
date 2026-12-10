@@ -127,6 +127,9 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
     previous = await history.previous_run(app.repo, run) if cov else None
     before = await history.coverage(app.repo, previous) if previous else None
     known = [f for f in await app.repo.failures(run.id) if f.status == "known"]
+    rejected_before = [
+        f for f in await app.repo.failures(run.id) if f.decided_by == "earlier rejection"
+    ]
     return templates.TemplateResponse(
         request,
         "run.html",
@@ -140,6 +143,7 @@ async def _page(request: Request, run_id: str, person: Viewer, **extra: Any) -> 
             "comparison": history.compare(before, cov) if before and cov else None,
             "previous": previous,
             "known": known,
+            "rejected_before": rejected_before,
             "viewer": person,
             "reviewer": person.name,
             **extra,

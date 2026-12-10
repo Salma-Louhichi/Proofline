@@ -893,6 +893,20 @@ class Engine:
                 known = (
                     await memory.known_report(self.repo, run, criterion, sig) if remembers else None
                 )
+                if known is not None and known.status == "rejected":
+                    # A person said this is not a bug: do not ask them every night.
+                    await self.repo.update_failure(
+                        failure.id,
+                        status="dismissed",
+                        verdict="test_bug",
+                        decided_by="earlier rejection",
+                        summary=f"a reviewer rejected the same report (#{known.id}) "
+                        f"in run {known.run_id}",
+                    )
+                    await self.repo.record(
+                        run.id, "rejected_before", failure=failure.node_id, report=known.id
+                    )
+                    continue
                 if known is not None:
                     # Reported by an earlier run: link to it, do not report it again.
                     await self.repo.update_failure(

@@ -4,7 +4,8 @@
   the same signature as a report from an earlier run, is linked to that report
   instead of producing a new one. Teams see a bug once, not once per run. If the
   criterion passed in a run since that report, the bug came back: it is a
-  regression and is reported again.
+  regression and is reported again. A report a person rejected is not drafted
+  again either: they already decided.
 - Flaky quarantine (QA 7): a test triage judged flaky in at least
   ``QUARANTINE_AFTER`` of the project's last ``WINDOW`` runs is quarantined. Its
   failures are counted as flaky at once, with no reruns and no model. Only
@@ -65,7 +66,8 @@ def _same_scope(run: Run) -> object:
 async def known_report(
     repo: Repository, run: Run, criterion_id: str | None, sig: str
 ) -> BugReport | None:
-    """An earlier run's report of this failure, if there is one (not a rejected one)."""
+    """An earlier run's report of this failure, if there is one. Its status may be
+    "rejected": the caller then drops the failure instead of calling it a known bug."""
     if not criterion_id:
         return None
     async with repo.session() as s:
@@ -76,7 +78,6 @@ async def known_report(
                 _same_scope(run),  # type: ignore[arg-type]
                 Run.id != run.id,
                 BugReport.criterion_id == criterion_id,
-                BugReport.status != "rejected",
             )
             .order_by(BugReport.created_at.desc())
             .limit(50)
