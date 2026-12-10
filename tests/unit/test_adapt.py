@@ -4,6 +4,7 @@ only what changed is planned and written again."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -26,7 +27,7 @@ async def _second(
     registry: TargetRegistry,
     tmp_path: Path,
     steps: list[object],
-    **options: object,
+    **options: Any,
 ) -> tuple[str, ScriptedLLM]:
     run_id = await new_run(repo, registry, **options)
     llm = ScriptedLLM(steps)

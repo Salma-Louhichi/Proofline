@@ -852,7 +852,8 @@ class Engine:
         await self._rerun(run, [f for f in rows if f.status == "open" and not f.reruns], by_node)
         rows = await self.repo.failures(run.id)
 
-        budget: Budget | None = None
+        budget = self._budget(run)
+        modules: dict[str, list[tuple[Failure, CaseResult | None, RuleVerdict | None]]] = {}
         for failure in rows:
             if failure.status != "open":
                 continue
@@ -872,11 +873,27 @@ class Engine:
                     status="confirmed",
                 )
                 continue
-            if budget is None:
-                budget = self._budget(run)
-            latest = await self._analyse_and_repair(run, failure, found, budget, broken)
-            if latest is not None:  # the evidence of the repaired test, not of the broken one
-                by_node[failure.node_id] = latest
+            module = found.pytest_node.split("::")[0] if found else failure.node_id
+            modules.setdefault(module, []).append((failure, found, broken))
+
+        # Most of the time goes to models and to starting sandboxes, so test files are
+        # handled side by side. Failures of one file take turns (a repair rewrites the
+        # file), and so do executions: they share one application and its data.
+        semaphore = asyncio.Semaphore(run.config.get("parallel_authors", 3))
+        app_lock = asyncio.Lock()
+
+        async def one(work: list[tuple[Failure, CaseResult | None, RuleVerdict | None]]) -> None:
+            async with semaphore:
+                for failure, found, broken in work:
+                    latest = await self._analyse_and_repair(
+                        run, failure, found, budget, app_lock, broken
+                    )
+                    if latest is not None:  # the evidence of the repaired test
+                        by_node[failure.node_id] = latest
+
+        async with asyncio.TaskGroup() as group:
+            for work in modules.values():
+                group.create_task(one(work))
 
         for failure in await self.repo.failures(run.id):
             if failure.verdict == "product_bug" and failure.status == "confirmed":
@@ -919,8 +936,6 @@ class Engine:
                         run.id, "known_bug", failure=failure.node_id, report=known.id
                     )
                     continue
-                if budget is None:
-                    budget = self._budget(run)
                 await self._report_bug(run, failure, found, budget, signature=sig)
         await self.repo.transition(run.id, RunState.REPORTING)
 
@@ -992,6 +1007,7 @@ class Engine:
         failure: Failure,
         case: CaseResult | None,
         budget: Budget,
+        app_lock: asyncio.Lock,
         broken: RuleVerdict | None = None,
     ) -> CaseResult | None:
         """The model's verdict, and repairs while the test is the problem. ``broken``:
@@ -1035,7 +1051,9 @@ class Engine:
                 return case
             attempts += 1
             await self.repo.update_failure(failure.id, repair_attempts=attempts, **fields)
-            outcome = await self._repair(run, failure, case, verdict, context, client, budget)
+            outcome = await self._repair(
+                run, failure, case, verdict, context, client, budget, app_lock
+            )
             if outcome is not None and outcome.outcome is Outcome.PASSED:
                 await self.repo.update_failure(
                     failure.id,
@@ -1056,10 +1074,13 @@ class Engine:
         context: FailureContext,
         client: LLMClient,
         budget: Budget,
+        app_lock: asyncio.Lock,
     ) -> CaseResult | None:
         module = case.pytest_node.split("::")[0]
         folder, _, filename = module.rpartition("/")
-        workspace = self.run_dir(run) / "repair" / (folder or "root")
+        # One workspace per file: several files are repaired at the same time.
+        place = f"{folder or 'root'}-{Path(filename).stem}".replace("/", "-")
+        workspace = self.run_dir(run) / "repair" / place
         shutil.rmtree(workspace, ignore_errors=True)
         workspace.mkdir(parents=True)
         (workspace / filename).write_text(context.test_source, encoding="utf-8")
@@ -1067,7 +1088,7 @@ class Engine:
             run=run,
             mode="author",
             workspace=workspace,
-            artifacts=self.run_dir(run) / "artifacts" / f"repair-{folder}",
+            artifacts=self.run_dir(run) / "artifacts" / f"repair-{place}",
             target=self._target(run),
         )
         analysis = f"{verdict.summary}\nExpected: {verdict.expected}\nObserved: {verdict.observed}"
@@ -1084,16 +1105,18 @@ class Engine:
                     failure=f"{context.message}\n{context.details}",
                     analysis=analysis,
                     criterion=context.criterion,
+                    requests=context.requests,
                     tools=[*runner_tools, *spec_tools],
                 )
         except AgentError:
             return None
         repaired = (workspace / filename).read_text(encoding="utf-8")
         await self.repo.replace_test_file(run.id, module, repaired)
-        suite = await self._materialize_suite(run)
         if not is_safe_node(case.pytest_node):
             return None
-        result = await self._run_suite(run, suite, [case.pytest_node], label="repair-check")
+        async with app_lock:
+            suite = await self._materialize_suite(run)
+            result = await self._run_suite(run, suite, [case.pytest_node], label="repair-check")
         return next((c for c in result.cases if c.node_id == failure.node_id), None)
 
     def _criterion_of(self, run: Run, case: CaseResult | None) -> str | None:

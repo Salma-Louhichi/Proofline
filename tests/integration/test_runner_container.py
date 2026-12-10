@@ -393,3 +393,27 @@ async def test_remote_runner_entry_point_round_trip(repo_root: Path, tmp_path: P
         server.should_exit = True
         thread.join(timeout=10)
         await repo.engine.dispose()
+
+
+async def test_a_failed_browser_test_says_what_the_page_showed(tmp_path: Path) -> None:
+    result = await run_suite(
+        tmp_path,
+        """
+        from playwright.sync_api import Page, expect
+
+        def test_tc041_no_results(page: Page):
+            page.goto("/?q=zxqwyv")
+            expect(page.get_by_role("listitem")).to_have_count(0, timeout=500)
+
+        def test_tc007_login(page: Page):
+            page.goto("/login")
+            page.get_by_label("Password").fill("hunter2-typed")
+            expect(page.get_by_text("not there")).to_be_visible(timeout=500)
+        """,
+    )
+    empty, login = result.cases
+    assert empty.outcome is Outcome.FAILED
+    assert "listitem: No products match your search." in empty.http[-1].response_body
+    assert "/?q=zxqwyv when the test failed" in empty.http[-1].response_body
+    assert 'textbox "Password"' in login.http[-1].response_body
+    assert "hunter2-typed" not in login.http[-1].response_body

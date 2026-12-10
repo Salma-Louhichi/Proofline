@@ -329,11 +329,13 @@ def make_engine_for(
     )
 
 
-async def new_run(repo: Repository, registry: TargetRegistry, **options: Any) -> str:
+async def new_run(
+    repo: Repository, registry: TargetRegistry, *, parallel: int = 1, **options: Any
+) -> str:
     settings = Settings(llm_model="fake", _env_file=None)
     options.setdefault("publish_tests", False)  # most tests end in COMPLETED
     config = build_run_config(registry.get("shoplite"), settings, RunOptions(**options))
-    config["parallel_authors"] = 1
+    config["parallel_authors"] = parallel
     config["coverage_repair"] = False  # the scripted plan covers 3 criteria on purpose
     return (await repo.create_run("shoplite", config)).id
 

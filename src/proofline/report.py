@@ -101,6 +101,16 @@ def render(data: ReportData, stories: StorySet) -> str:
             where = f"{case.criterion_id} · {case.title}" if case else "no matching test case"
             lines.append(f"- **{test.node_id}** ({where})  \n  `{_one_line(test.message)}`")
 
+    repaired = {f.node_id for f in data.failures if f.status == "repaired"}
+
+    def passed(test: CaseResult) -> bool:
+        return test.outcome is Outcome.PASSED or test.node_id in repaired
+
+    def cell(test: CaseResult) -> str:
+        icon = _ICON[Outcome.PASSED if passed(test) else test.outcome]
+        note = " (repaired)" if test.node_id in repaired else ""
+        return f"{icon} `{test.name.split('[')[0]}`{note}"
+
     covered = 0
     rows = []
     bugs_by_criterion: dict[str, list[str]] = defaultdict(list)
@@ -110,12 +120,10 @@ def render(data: ReportData, stories: StorySet) -> str:
     for criterion_id, criterion in stories.criteria.items():
         cases = [c for c in plan.cases if c.criterion_id == criterion_id]
         tests = [t for c in cases for t in results.get(c.id, [])]
-        if any(t.outcome is Outcome.PASSED for t in tests):
+        if any(passed(t) for t in tests):
             covered += 1
         case_ids = ", ".join(c.id for c in cases) or "**none**"
-        test_cells = "<br>".join(f"{_ICON[t.outcome]} `{t.name.split('[')[0]}`" for t in tests) or (
-            "not run" if cases else ""
-        )
+        test_cells = "<br>".join(cell(t) for t in tests) or ("not run" if cases else "")
         bugs = ", ".join(bugs_by_criterion.get(criterion_id, []))
         label = f"{criterion_id} {_one_line(criterion.text, 60)}"
         rows.append(f"| {label} | {case_ids} | {test_cells} | {bugs} |")

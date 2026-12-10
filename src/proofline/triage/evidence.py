@@ -20,7 +20,8 @@ def transcript(case: CaseResult | None) -> str:
     for e in case.http if case else []:
         sent = f" body {e.request_body[:400]}" if e.request_body else ""
         answer = e.status if e.status is not None else e.error or "no response"
-        said = f": {e.response_body[:500]}" if e.response_body else ""
+        limit = 4000 if e.kind == "page" else 500
+        said = f": {e.response_body[:limit]}" if e.response_body else ""
         opened = "opened page " if e.kind == "page" else ""
         lines.append(f"{opened}{e.method} {e.path}{sent} -> {answer}{said}")
     last = case.last_exchange if case else None
@@ -59,7 +60,12 @@ def section(case: CaseResult | None, reruns: list[str]) -> str:
     if last.request_body:
         lines += [_block(last.request_body), ""]
     status = last.status if last.status is not None else last.error or "no response"
-    lines += [f"**Response**: `{status}`", "", _block(last.response_body), ""]
+    lines += [f"**Response**: `{status}`", ""]
+    if last.kind != "page":
+        lines += [_block(last.response_body), ""]
+    screen = next((e for e in reversed(case.http if case else []) if e.kind == "page"), None)
+    if screen is not None and screen.response_body:
+        lines += ["**What the page showed**", "", _block(screen.response_body), ""]
     earlier = case.http[:-1] if case else []
     if earlier:
         lines.append("**Earlier requests in this test**")
