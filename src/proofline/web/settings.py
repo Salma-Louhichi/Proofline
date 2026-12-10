@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from proofline import (
     audit,
     billing,
+    demo,
     domains,
     importers,
     mailer,
@@ -185,6 +186,22 @@ async def revoke_invitation(request: Request, invitation_id: int) -> Response:
     await app_of(request).accounts.revoke_invitation(person.org.id, invitation_id)
     await _audit(request, person, "member.invitation_withdrawn", f"invitation #{invitation_id}")
     return await _members_page(request, person, message="Invitation withdrawn.")
+
+
+# -- demo requests, for the operator ---------------------------------------------------
+
+
+@router.get("/demo-requests", response_class=HTMLResponse)
+async def demo_requests(request: Request) -> Response:
+    """The public site's demo requests. Only the operator's own (default) organization:
+    these people wrote to whoever runs this deployment, not to a customer."""
+    person = await require(request, "manage")
+    if person.org is None or person.org.id != tenancy.DEFAULT_ORG:
+        raise HTTPException(404, "not found")
+    return render(
+        request, "settings_demo.html", person, section="settings", tab="demo",
+        items=await demo.latest(app_of(request)),
+    )  # fmt: skip
 
 
 # -- audit log ------------------------------------------------------------------------

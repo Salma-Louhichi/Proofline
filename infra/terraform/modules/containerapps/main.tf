@@ -142,6 +142,10 @@ resource "azurerm_container_app" "api" {
       # Sign-in: the address users reach (redirect URI, Secure cookies behind the
       # ingress), the session secret, and the identity provider when configured.
       env {
+        name  = "PROOFLINE_PLATFORM_MONTHLY_USD"
+        value = tostring(var.platform_monthly_usd)
+      }
+      env {
         name  = "PROOFLINE_DATA_REGION"
         value = var.data_region
       }
@@ -263,7 +267,8 @@ resource "azurerm_container_app" "worker" {
           PROOFLINE_RUNNER_IMAGE                          = local.image["proofline-runner"]
           PROOFLINE_TARGETS_FILE                          = "/app/targets.azure.yaml"
           PROOFLINE_RUNS_DIR                              = "/tmp/runs"
-          PROOFLINE_PUBLIC_URL                            = local.public_url # links in chat messages
+          PROOFLINE_PUBLIC_URL                            = local.public_url                   # links in chat messages
+          PROOFLINE_PLATFORM_MONTHLY_USD                  = tostring(var.platform_monthly_usd) # scheduled runs
           PROOFLINE_APPLICATIONINSIGHTS_CONNECTION_STRING = var.app_insights_connection_string
           AZURE_CLIENT_ID                                 = var.control_identity_client_id
         }

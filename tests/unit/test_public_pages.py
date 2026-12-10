@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from idp import SAME, FakeIdP, sso_app, web_client
+from idp import SAME, FakeIdP, new_org, sso_app, web_client
 from proofline import demo, mailer, tenancy, usage
 from proofline.storage.models import DemoRequest
 from proofline.wiring import App
@@ -90,3 +90,17 @@ async def test_bots_bad_input_and_floods_are_turned_away(
     with tenancy.system():
         async with state.repo.session() as s:
             assert len(list(await s.scalars(select(DemoRequest)))) == demo.PER_HOUR
+
+
+async def test_only_the_operator_reads_demo_requests(state: App, client: httpx.AsyncClient) -> None:
+    form = {"name": "Ada", "email": "ada@acme.test", "company": "Acme & Co"}
+    await client.post("/demo", data=form, headers=SAME)
+    await client.post("/review/login", data={"name": "Op", "token": "root-token"}, headers=SAME)
+    page = await client.get("/settings/demo-requests")
+    assert "Acme &amp; Co" in page.text
+    idp = FakeIdP()
+    state.oidc._transport = httpx.MockTransport(idp.handler)  # type: ignore[union-attr]
+    state.oidc._config = state.oidc._jwks = None  # type: ignore[union-attr]
+    await new_org(client, idp, "owner@globex.test", "Globex")
+    assert (await client.get("/settings/demo-requests")).status_code == 404
+    assert "demo-requests" not in (await client.get("/settings/data")).text

@@ -8,7 +8,7 @@
     <p class="lede">Tell us about your team; we will run Proofline against your staging environment with you and walk through what it finds. Or <a href="/review/login">start free</a> with the sample shop right now.</p>
   </header>
   {% if sent %}
-  <output class="notice">{{ icon("check") }}<span>Thank you, {{ sent }}. We will write to you within two working days.</span></output>
+  <output class="notice">{{ icon("check") }}<span>Thank you, {{ sent }}. We will write to you soon.</span></output>
   {% else %}
   {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
   <form class="card form-grid" method="post" action="/demo">

@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     # server then never calls the provider (no internet egress); the ID token is posted
     # back through the browser. The deploy fetches it (ADR-015). No client secret needed.
     oidc_metadata: str | None = None
+    # The most all customers together may spend on models in a calendar month: sign-up is
+    # open, so this bounds what strangers can cost the operator. Unset: no ceiling.
+    platform_monthly_usd: float | None = None
     token_sign_in: bool = True  # turn off in production once SSO works
     # Where customer data is stored, as shown to customers (Settings → Data, /security).
     data_region: str = "where this deployment runs"

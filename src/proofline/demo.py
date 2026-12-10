@@ -8,6 +8,8 @@ import time
 from collections import defaultdict, deque
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
 from proofline import mailer, tenancy
 from proofline.storage.models import DemoRequest
 
@@ -29,6 +31,13 @@ def allow(client: str, now: float | None = None) -> bool:
         return False
     hits.append(now)
     return True
+
+
+async def latest(app: App, limit: int = 200) -> list[DemoRequest]:
+    with tenancy.system():
+        async with app.repo.session() as s:
+            rows = select(DemoRequest).order_by(DemoRequest.at.desc()).limit(limit)
+            return list(await s.scalars(rows))
 
 
 async def save(app: App, value: dict[str, str]) -> None:

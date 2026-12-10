@@ -12,6 +12,7 @@ import pytest
 SHARED = {
     "PROOFLINE_DATABASE_URL",
     "PROOFLINE_SESSION_SECRET",  # sealed test access, tracker tokens, webhooks
+    "PROOFLINE_PLATFORM_MONTHLY_USD",  # runs start in both: pages and schedules
     "PROOFLINE_PUBLIC_URL",  # links in pages, emails and chat messages
     "PROOFLINE_TARGETS_FILE",  # the sample application's address
     "PROOFLINE_SANDBOX_BACKEND",  # whether there is a browser to explore with

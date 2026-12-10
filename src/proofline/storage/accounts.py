@@ -36,6 +36,7 @@ ROLES: tuple[Role, ...] = ("owner", "admin", "reviewer", "viewer")
 # What an owner may give someone from inside the app. The owner role is fixed to
 # whoever created the organization; only the operator changes it (`proofline orgs`).
 ASSIGNABLE: tuple[Role, ...] = ("reviewer", "viewer")
+MAX_FREE_ORGS = 3  # per person: each one comes with a free model budget
 SESSION_TTL = timedelta(hours=12)
 API_KEY_PREFIX = "pl_"
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -79,6 +80,21 @@ class Accounts:
         if not 2 <= len(name) <= 80:
             raise AccountError("An organization name has 2 to 80 characters.")
         async with self.repo.session() as s:
+            free = await s.scalar(
+                select(func.count())
+                .select_from(Membership)
+                .join(Organization, Organization.id == Membership.org_id)
+                .where(
+                    Membership.user_id == owner_id,
+                    Membership.role == "owner",
+                    Organization.plan == "free",
+                )
+            )
+            if (free or 0) >= MAX_FREE_ORGS:
+                raise AccountError(
+                    f"You already own {MAX_FREE_ORGS} organizations on the Free plan. "
+                    "Upgrade or delete one first."
+                )
             base = slugify(name)
             slug, n = base, 1
             while await s.scalar(select(Organization.id).where(Organization.slug == slug)):
