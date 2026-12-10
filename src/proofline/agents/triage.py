@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from proofline.llm.budget import Budget
     from proofline.llm.client import LLMClient
 
-TRIAGE_PROMPT = "triage.v2"
+TRIAGE_PROMPT = "triage.v3"
 REPORTER_PROMPT = "reporter.v2"
 TRIAGE_TOOLS = frozenset({"search_specs", "get_story", "get_openapi"})
 HUMAN_THRESHOLD = 0.7

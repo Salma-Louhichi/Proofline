@@ -16,3 +16,4 @@ result names the exact prompts it used (docs/results.md).
 | reporter.v1 | 2026-11-30 | First version | 5 reports for 3 bugs (1 duplicate, 1 false) |
 | reporter.v2 | 2026-11-30 | Sees the run's drafted reports and answers `duplicate_of` to merge the same defect | Unit-tested; measured in week 6 |
 | triage.v2 | 2026-12-10 | Sees the recorded requests and answers, and reads them before the assertion | Clean app: wrong verdicts 3 of 8 → 1 of 5 (a browser test) |
+| triage.v3 | 2026-12-10 | For browser tests, sees the roles and texts of the page at the moment of the failure | Prompted by a false report on the clean app: the empty-result message was counted as a product |

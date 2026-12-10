@@ -109,7 +109,7 @@
         <tr class="{{ c.status }}">
           <td><span class="mono">{{ c.id }}</span> {{ c.text }}</td>
           <td><span class="status {{ {'passing': 'pass', 'failing': 'fail', 'unclear': 'wait', 'untested': 'wait'}[c.status] }}">{{ c.status }}</span></td>
-          <td>{% for t in c.tests %}<span class="t {{ t.outcome }}" title="{{ t.outcome }}{% if t.verdict %} · {{ t.verdict|label }}{% endif %}">{{ t.name }}</span>{% else %}<span class="quiet">{% if c.authoring_error %}not written: {{ c.authoring_error[:120] }}{% elif c.planned %}not run{% else %}no test planned{% endif %}</span>{% endfor %}</td>
+          <td>{% for t in c.tests %}<span class="t {{ t.outcome }}" title="{{ t.outcome }}{% if t.repaired %} after the test was repaired{% elif t.verdict %} · {{ t.verdict|label }}{% endif %}">{{ t.name }}</span>{% else %}<span class="quiet">{% if c.authoring_error %}not written: {{ c.authoring_error[:120] }}{% elif c.planned %}not run{% else %}no test planned{% endif %}</span>{% endfor %}</td>
           <td>{% for b in c.bugs %}<a href="#bug-{{ b }}">#{{ b }}</a> {% endfor %}</td>
         </tr>
       {% endfor %}

@@ -3,7 +3,8 @@
 Test functions are written again on every run, so their names are not a stable
 identity; the acceptance criteria are. Each run gives every criterion a status:
 
-- ``passing``: it was tested and every test of it passed;
+- ``passing``: it was tested and every test of it passed, at once or after triage
+  repaired the test (the repaired test was run again, and it is the one published);
 - ``failing``: a test of it failed and triage says the application is wrong
   (a product bug, confirmed or waiting for a human);
 - ``unclear``: a test failed for another reason (a broken, flaky or
@@ -44,6 +45,7 @@ class TestOutcome:
     name: str
     outcome: str
     verdict: str | None = None
+    repaired: bool = False
 
 
 @dataclass
@@ -140,13 +142,18 @@ async def coverage(repo: Repository, run: Run) -> Coverage | None:
 async def _outcomes_by_case(repo: Repository, run: Run) -> dict[str, list[TestOutcome]]:
     if not run.execution:
         return {}
-    verdicts = {f.node_id: f.verdict for f in await repo.failures(run.id)}
+    failures = {f.node_id: f for f in await repo.failures(run.id)}
     by_case: dict[str, list[TestOutcome]] = {}
     for case in SandboxResult.model_validate(run.execution).cases:
         case_id = case_id_of(case)
         if case_id:
+            failure = failures.get(case.node_id)
+            repaired = failure is not None and failure.status == "repaired"
             outcome = TestOutcome(
-                case.name.split("[")[0], str(case.outcome), verdicts.get(case.node_id)
+                case.name.split("[")[0],
+                str(Outcome.PASSED if repaired else case.outcome),
+                failure.verdict if failure else None,
+                repaired,
             )
             by_case.setdefault(case_id, []).append(outcome)
     return by_case

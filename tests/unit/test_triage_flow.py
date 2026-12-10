@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
@@ -25,6 +26,8 @@ from proofline.review import (
     resolve_failure,
     review_state,
 )
+from proofline.runner.models import SandboxResult
+from proofline.runner.sandbox import SandboxRequest
 from proofline.storage.repo import Repository, make_engine
 
 API_ONLY = {"cases": [c for c in PLAN["cases"] if c["type"] == "api"]}
@@ -321,3 +324,37 @@ async def test_every_bug_report_ends_with_the_recorded_evidence(
     assert "`GET http://shoplite:8000/api/cart/items`" in bug.body
     assert "Replayed once outside the test: 500 (same answer)" in bug.body
     assert '{"detail": "boom"}' in bug.body
+
+
+async def test_files_are_triaged_side_by_side_but_the_application_is_used_by_one(
+    repo: Repository, registry: TargetRegistry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(fakes.VERDICT, "kind", "test_bug")
+    busy = {"collect": 0, "run": 0}
+    most = {"collect": 0, "run": 0}
+
+    class Watched(FakeSandbox):
+        async def __call__(self, request: SandboxRequest) -> SandboxResult:
+            kind = "collect" if "--collect-only" in request.pytest_args else "run"
+            if kind == "run" or "repair" in str(request.tests_dir):
+                busy[kind] += 1
+                most[kind] = max(most[kind], busy[kind])
+                await asyncio.sleep(0.2)
+                busy[kind] -= 1
+            return await super().__call__(request)
+
+    two_stories = {"cases": [c for c in fakes.PLAN["cases"] if c["type"] == "api"]}
+    run_id, run = await drive(
+        repo,
+        registry,
+        tmp_path,
+        Watched(failing={"test_tc001_x", "test_tc002_x"}),
+        [two_stories, *[author] * 40],
+        parallel=3,
+    )
+    assert run.state == RunState.COMPLETED
+    failures = await repo.failures(run_id)
+    assert [f.status for f in failures] == ["repaired", "repaired"]
+    files = await repo.test_files(run_id)
+    assert all(source.startswith("# repaired") for source in files.values())
+    assert most == {"collect": 2, "run": 1}

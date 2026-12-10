@@ -225,6 +225,7 @@ def read_only_hook() -> Callable[[httpx.Request], None]:
 HTTP_PROPERTY = "proofline.http"
 MAX_BODY = 1500
 MAX_EXCHANGES = 5
+MAX_SCREEN = 3500
 _SECRET_KEYS = ("password", "passwd", "secret", "token", "authorization", "api_key", "apikey")
 
 
@@ -320,6 +321,34 @@ def _replay(item: pytest.Item) -> None:
         last.replay_note = f"replay failed: {type(exc).__name__}"
 
 
+def _mask_fields(snapshot: str) -> str:
+    """Mask what was typed into fields whose name looks like a secret."""
+    import re
+
+    names = "|".join((*_SECRET_KEYS, "api key"))
+    return re.sub(rf'(textbox "[^"]*(?:{names})[^"]*"[^:\n]*:).*', r"\1 ***", snapshot,
+                  flags=re.IGNORECASE)  # fmt: skip
+
+
+def _screen(item: pytest.Item) -> None:
+    """Add what the page showed when a browser test failed: its roles and texts, the
+    same terms the test uses. Without it nobody can tell a wrong locator from a bug."""
+    page = getattr(item, "funcargs", {}).get("page")
+    exchanges: list[Exchange] = item.stash.get(_EXCHANGES, [])
+    opened = next((e for e in reversed(exchanges) if e.kind == "page"), None)
+    if page is None or opened is None:
+        return
+    try:
+        shown = page.locator("body").aria_snapshot(timeout=2000)
+        where = page.url
+    except Exception:  # the page may be closed, or the browser gone
+        return
+    text = _mask_fields(shown)
+    if len(text) > MAX_SCREEN:
+        text = text[:MAX_SCREEN] + " … [truncated]"
+    opened.response_body = f"# the page at {where[:200]} when the test failed\n{text}"
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
@@ -332,6 +361,7 @@ def pytest_runtest_makereport(
         for exchange in exchanges:
             if exchange.status is None and not exchange.error:
                 exchange.error = "no response"
+        _screen(item)
         _replay(item)
         payload = json.dumps([e.as_dict() for e in exchanges[-MAX_EXCHANGES:]])
         # JUnit writes the properties of the teardown report, copied from the item.

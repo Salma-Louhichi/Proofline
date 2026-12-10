@@ -300,3 +300,21 @@ def test_the_analyst_reads_the_same_exchanges_as_the_reviewer() -> None:
     assert 'PATCH /api/cart/items/1 body {"quantity":1} -> 404' in prompt
     assert "product is not in the cart" in prompt
     assert evidence.transcript(None) == ""
+
+
+def test_the_page_is_shown_to_the_analyst_and_in_the_report() -> None:
+    screen = "# the page at http://shoplite/ when the test failed\n- listitem: No products"
+    case = _case(method="GET", path="/", status=200, kind="page", response_body=screen)
+    assert "listitem: No products" in evidence.transcript(case)
+    text = evidence.section(case, ["failed"])
+    assert "**What the page showed**" in text
+    assert text.count("listitem: No products") == 1
+
+
+def test_what_was_typed_into_secret_fields_is_masked() -> None:
+    shown = (
+        '- textbox "Password": hunter2\n- textbox "Email": a@b.c\n- textbox "API key" [active]: k1'
+    )
+    assert sp._mask_fields(shown) == (
+        '- textbox "Password": ***\n- textbox "Email": a@b.c\n- textbox "API key" [active]: ***'
+    )

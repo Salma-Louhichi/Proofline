@@ -23,6 +23,11 @@ Found by running the product for real and comparing its claims with its code.
   tried again for about half a minute; a single one used to fail the whole run.
 - **Test Author** is told at once about a name its test never defines (usually a
   helper using a fixture it was not given); collecting tests cannot see it.
+- **Browser tests**: the analyst, the repair and the bug report show what the page
+  said when the test failed (fields that look like secrets are masked).
+- **Triage** handles test files side by side, three at a time; executions still
+  take turns on the one application.
+- **Coverage** counts a repaired test with the result of its repair, and says so.
 - **Approvals**: an organization's API key can no longer approve, reject or
   decide; a signed-in reviewer does. Runs can be cancelled from their page.
 - **Triage**: the analyst sees the recorded requests; guessed pages, documented

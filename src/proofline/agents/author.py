@@ -106,6 +106,7 @@ async def repair_test(
     analysis: str,
     criterion: str,
     tools: Sequence[Tool],
+    requests: str = "",
 ) -> AgentResult[AuthoredTests]:
     """Fix one test the Triage Analyst judged wrong. Never weakens the criterion's assertion."""
     allowed = {"write_test", "check_tests", "get_story", "get_openapi", "search_specs"}
@@ -118,6 +119,7 @@ async def repair_test(
             quote("module source", module_source),
             quote("acceptance criterion", criterion),
             quote("failure", failure[-4000:]),
+            *([quote("recorded requests", requests[:6000])] if requests else []),
             quote("triage analysis", analysis),
             "Repair the test now.",
         ]
