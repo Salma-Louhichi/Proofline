@@ -107,7 +107,9 @@ mail (*Open in my email*). With egress to an SMTP provider, set the
 
 **The worker.** Runs execute only while the worker has a replica. Every deploy
 uses the repository variable `WORKER_REPLICAS` (`1` while you demo, `0` or
-unset between demos to save credit); *Run workflow* can override it once.
+unset between demos to save credit); *Run workflow* can override it once. With
+`0` the deploy also deactivates the worker's revision: a minimum of 0 alone
+leaves one replica running, because the worker has no scale rule.
 
 For a `terraform apply` from your machine, the same values go in `dev.tfvars`
 (see `dev.tfvars.example`).

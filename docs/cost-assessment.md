@@ -49,7 +49,7 @@ reports that a human approves.
 
 | Resource | Configuration | Idle | Running all month |
 | --- | --- | --- | --- |
-| Container Apps (API, worker, ShopLite) | Consumption, scale to zero | $0 | ~$15 (worker always on, 1 vCPU / 2 GiB) |
+| Container Apps (API, worker, ShopLite) | Consumption, scale to zero | $0 | ~$78 (worker always on, 1 vCPU / 2 GiB) |
 | Container Apps Job (runner) | per execution second | $0 | < $1 |
 | PostgreSQL Flexible Server | B1ms, 32 GB | $4 (storage, server stopped) | ~$17 |
 | Container Registry | Basic | $5 | $5 |
@@ -58,11 +58,17 @@ reports that a human approves.
 | Log Analytics + Application Insights | 0.5 GB/day cap | ~$0 | a few $ |
 | Storage (state, artifacts) | LRS, 30-day lifecycle | < $0.50 | < $0.50 |
 | Azure OpenAI | pay per token | $0 | per run (above) |
-| **Total** | | **~$10** | **~$40** |
+| **Total** | | **~$10** | **~$105** |
 
 Operating rule: the worker runs with `worker_replicas = 0` and PostgreSQL is
 stopped between demos (`az postgres flexible-server stop`), which keeps the
 monthly bill near $10, inside the $20 budget alert and the $100 credit.
+
+Checked against the bill on 11 December 2026: until that day the worker was
+never off. With a minimum of 0 and no scale rule, Azure kept its one replica
+running, at about $2.60 a day from 4 to 9 December. The deploy now deactivates
+the worker's revision when `worker_replicas = 0`. PostgreSQL was billed $0 over
+the same days, so the figures above are list prices for it, not this bill.
 
 ## What production would add
 
