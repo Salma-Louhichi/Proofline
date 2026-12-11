@@ -38,15 +38,14 @@ terraform init
 terraform apply -var subscription_id=<id>          # first pass: placeholder images
 ```
 
-Then every merge to `main` runs `deploy.yml`: it waits for an approval on the
-`dev` environment, builds the three images, pushes them to the registry, applies Terraform
+Then every merge to `main` runs `deploy.yml`: it builds
+the three images, pushes them to the registry, applies Terraform
 with the new tag and smoke-tests `/api/health`.
 
 | Task | How |
 | --- | --- |
 | Start a demo | Actions → deploy → Run workflow with `worker_replicas = 1`; `az postgres flexible-server start -g rg-proofline-dev -n psql-proofline-dev` |
-| End a demo (protect the credit) | Run deploy with `worker_replicas = 0`; `az postgres flexible-server stop -g rg-proofline-dev -n psql-proofline-dev` (Azure restarts a stopped server after 7 days: stop it again) |
-| Before approving a deploy | Start PostgreSQL first: the API runs migrations at start-up and the smoke test fails while the server is stopped |
+| End a demo (protect the credit) | Run deploy with `worker_replicas = 0`, which also deactivates the worker's revision (setting the minimum to 0 by hand leaves one replica running and billed); `az postgres flexible-server stop -g rg-proofline-dev -n psql-proofline-dev` (Azure restarts a stopped server after 7 days: stop it again) |
 | API token | `az keyvault secret show --vault-name kv-proofline-09f615 -n api-token --query value -o tsv` (people listed in the GitHub variable `KEY_VAULT_ADMIN_OBJECT_IDS`; add an object id there to grant access) |
 | Rotate a secret | `terraform taint random_password.api_token` (or the secret's source) and apply; Container Apps pick up the new version on the next revision |
 | Logs | Log Analytics `log-proofline-dev`; traces in Application Insights `appi-proofline-dev` |

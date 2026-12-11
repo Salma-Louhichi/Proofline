@@ -45,6 +45,8 @@ env:
   TF_DIR: infra/terraform/envs/dev
   RESOURCE_GROUP: rg-proofline-dev
   POSTGRES_SERVER: psql-proofline-dev
+  WORKER_APP: ca-proofline-dev-worker
+  WORKER_REPLICAS: ${{ inputs.worker_replicas || vars.WORKER_REPLICAS || '0' }}
 
 jobs:
   deploy:
@@ -97,7 +99,7 @@ jobs:
           terraform init -input=false
           terraform plan -input=false -out=tfplan \
             -var image_tag=${{ github.sha }} \
-            -var worker_replicas=${{ inputs.worker_replicas || vars.WORKER_REPLICAS || '0' }}
+            -var worker_replicas="$WORKER_REPLICAS"
       - name: terraform apply
         working-directory: ${{ env.TF_DIR }}
         run: terraform apply -input=false tfplan
@@ -111,3 +113,24 @@ jobs:
           done
           grep -q '"status":"ok"' health.json
           test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/runs")" = 401
+      - name: Turn the worker off when it should have no replica
+        # A minimum of 0 is not enough: the worker has no ingress and no scale rule, so
+        # nothing ever removes the replica each new revision starts with, and it is billed
+        # around the clock. Turning it on again (worker_replicas=1) makes a new revision.
+        if: ${{ !cancelled() && env.WORKER_REPLICAS == '0' }}
+        run: |
+          active() {
+            az containerapp revision list -g "$RESOURCE_GROUP" -n "$WORKER_APP" \
+              --query "[?properties.active].name" -o tsv
+          }
+          revisions=$(active)
+          for revision in $revisions; do
+            az containerapp revision deactivate -g "$RESOURCE_GROUP" -n "$WORKER_APP" --revision "$revision"
+          done
+          for i in $(seq 1 12); do
+            left=$(active)
+            if [ -z "$left" ]; then echo "The worker is off."; exit 0; fi
+            sleep 10
+          done
+          echo "::error::The worker is still running: $left"
+          exit 1
