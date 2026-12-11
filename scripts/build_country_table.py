@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import gzip
 import sys
-from collections.abc import Iterable
 from ipaddress import ip_address
+from typing import TYPE_CHECKING
 
 from proofline.web.i18n import COUNTRY_LANGUAGE
 from proofline.web.i18n.country import TABLE
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 Range = tuple[int, int, str]  # first address, how many, country
 
