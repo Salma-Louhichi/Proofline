@@ -42,8 +42,8 @@ from proofline.review import (
     review_state,
 )
 from proofline.storage.repo import RunNotFoundError
-from proofline.web import live, onboarding
-from proofline.web.auth import Viewer, app_of, require, same_origin, viewer
+from proofline.web import i18n, live, onboarding
+from proofline.web.auth import Viewer, app_of, require, same_origin, secure_site, viewer
 from proofline.web.auth import router as auth_router
 from proofline.web.downloads import router as downloads_router
 from proofline.web.settings import router as settings_router
@@ -85,7 +85,8 @@ def label(state: str) -> str:
     return state.replace("_", " ")
 
 
-templates = Jinja2Templates(directory=str(_HERE / "templates"))
+templates = Jinja2Templates(directory=str(_HERE / "templates"), context_processors=[i18n.context])
+i18n.install(templates.env)
 templates.env.globals["version"] = __version__
 templates.env.filters.update(usd=usd, when=when, tone=tone, label=label, duration=live.duration)
 templates.env.tests["match_png"] = lambda path: str(path).lower().endswith(".png")
@@ -563,4 +564,5 @@ def install(api: FastAPI) -> None:
         if not path.startswith(("/docs", "/redoc", "/openapi.json")):
             for key, value in _HEADERS.items():
                 response.headers.setdefault(key, value)
+        i18n.finish(request, response, secure=secure_site(request))
         return response

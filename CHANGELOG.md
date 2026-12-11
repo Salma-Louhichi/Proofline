@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Languages
+
+- The public pages (home, pricing, security, documentation, demo request,
+  sign-in) are in English, French, German and Arabic, right to left for Arabic.
+  A first visit uses the country of the visitor's address, then the browser's
+  languages; a note says so once, and the footer changes it. The country comes
+  from a table shipped with Proofline: no service is asked, no address is stored.
+
 ### Audit of 2026-12-10
 
 Found by running the product for real and comparing its claims with its code.

@@ -178,3 +178,16 @@ runs pytest with the same guard plugin, and posts JUnit, the log and the
 network violations back; the worker polls the API for the result. The subnet's
 NSG allows only the Azure services Proofline uses (ADR-012,
 [azure.md](azure.md)).
+
+## Languages
+
+The public pages are in English, French, German or Arabic; the app behind the
+sign-in is in English. `web/i18n` decides on the server, so a page arrives in
+its language: the visitor's choice (cookie `lang`), else the country of their
+address, from a table shipped with Proofline, else `Accept-Language`.
+`/?country=TN` shows what a visitor from there sees.
+
+The English text in a template is the key of `fr.json`, `de.json` and
+`ar.json`, and a test fails when a translation is missing or left over.
+`scripts/build_country_table.py` rebuilds the country table from the internet
+registries' public statistics.

@@ -83,7 +83,7 @@ def safe_next(target: str | None, default: str = REVIEW) -> str:
     return default if parsed.scheme or parsed.netloc else target
 
 
-def _secure(request: Request) -> bool:
+def secure_site(request: Request) -> bool:
     public = app_of(request).settings.public_url
     return (public or str(request.base_url)).startswith("https")
 
@@ -94,7 +94,7 @@ def _set_session(request: Request, response: Response, secret: str) -> None:
         secret,
         httponly=True,
         samesite="lax",  # sent on the redirect back from the identity provider
-        secure=_secure(request),
+        secure=secure_site(request),
         max_age=12 * 3600,
     )
 
@@ -227,7 +227,7 @@ async def token_login(
                 s.add(Membership(org_id=tenancy.DEFAULT_ORG, user_id=user.id, role="owner"))
     response = await _signed_in(request, user, target)
     response.set_cookie(NAME_COOKIE, display, httponly=True, samesite="strict",
-                        secure=_secure(request))  # fmt: skip
+                        secure=secure_site(request))  # fmt: skip
     return response
 
 
@@ -256,7 +256,7 @@ async def oidc_start(
             request, next=login.next, error=f"Sign-in is unavailable: {exc}.", status_code=503
         )
     response = RedirectResponse(location, 303)
-    secure = _secure(request)
+    secure = secure_site(request)
     response.set_cookie(
         LOGIN_COOKIE,
         seal(_state_secret(request), login.__dict__),

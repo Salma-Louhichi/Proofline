@@ -1,10 +1,10 @@
 {% from "_icons.html" import icon, mark %}<!doctype html>
-<html lang="en">
+<html lang="{{ lang }}" dir="{{ dir }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Proofline{% endblock %}</title>
-  <meta name="description" content="{% block description %}Proofline turns user stories and an OpenAPI spec into executed API and UI tests, triages every failure and drafts bug reports that are filed only after a person signs off.{% endblock %}">
+  <meta name="description" content="{% block description %}{% trans %}Proofline turns user stories and an OpenAPI spec into executed API and UI tests, triages every failure and drafts bug reports that are filed only after a person signs off.{% endtrans %}{% endblock %}">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
@@ -15,6 +15,10 @@
   <meta property="og:description" content="{{ self.description() }}">
   <meta name="twitter:card" content="summary">
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "409", "swap": true}, {"code": "[45]..", "swap": false, "error": true}]}'>
+  {% if language_links and site_url %}
+  {% for code, link in language_links.items() %}<link rel="alternate" hreflang="{{ code }}" href="{{ site_url }}{{ link }}">
+  {% endfor %}
+  {% endif %}
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/plex-sans-500.woff2" as="font" type="font/woff2" crossorigin>
@@ -22,7 +26,7 @@
   {% block scripts %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#main">{% trans %}Skip to content{% endtrans %}</a>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="/">{{ mark() }}<span>Proofline</span></a>
@@ -30,12 +34,28 @@
     </div>
   </header>
   <main id="main" tabindex="-1">{% block main %}{% endblock %}</main>
+  {% if detected %}
+  <aside class="detected" aria-label="{% trans %}Language{% endtrans %}">
+    <p class="where">{{ detected }}</p>
+    <p>{% trans %}This page is in English, based on the country of your internet address. You can change it at the bottom of any page.{% endtrans %}</p>
+    <div class="actions">
+      <a class="btn sm" href="{{ language_links[lang] }}" rel="nofollow">{% trans %}Got it{% endtrans %}</a>
+      <a class="btn sm secondary" href="{{ language_links['en'] }}" rel="nofollow" lang="en">English</a>
+    </div>
+  </aside>
+  {% endif %}
   <footer class="site-footer">
     <div class="wrap">
       {% block footer_columns %}{% endblock %}
       <div class="legal">
-        <span>© 2026 Salma Louhichi · MIT license</span>
-        <span class="mono">v{{ version }}</span>
+        <span>{% trans %}© 2026 Salma Louhichi · MIT license{% endtrans %}</span>
+        {% if language_links %}
+        <nav class="languages" aria-label="{% trans %}Language{% endtrans %}">
+          {% for code, link in language_links.items() %}<a href="{{ link }}" lang="{{ code }}" dir="{{ 'rtl' if code == 'ar' else 'ltr' }}" rel="nofollow"{% if code == lang %} aria-current="true"{% endif %}>{{ languages[code] }}</a>
+          {% endfor %}
+        </nav>
+        {% endif %}
+        <span class="mono" dir="ltr">v{{ version }}</span>
       </div>
     </div>
   </footer>

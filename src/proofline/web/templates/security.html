@@ -1,24 +1,24 @@
 {% extends "_site.html" %}
-{% block title %}Security · Proofline{% endblock %}
-{% block description %}How Proofline keeps each company's data separate, tests only what you own, and files nothing without a person's signed approval.{% endblock %}
+{% block title %}{% trans %}Security · Proofline{% endtrans %}{% endblock %}
+{% block description %}{% trans %}How Proofline keeps each company's data separate, tests only what you own, and files nothing without a person's signed approval.{% endtrans %}{% endblock %}
 {% block content %}
 <header class="public-head">
-  <p class="kicker">Security</p>
-  <h1>Built so that a mistake cannot cross companies</h1>
-  <p class="lede">Proofline runs code written by AI agents against your applications. Every layer is designed around that fact. The full threat model, with the test behind each control, is <a href="{{ repo }}/blob/main/docs/security.md">public</a>.</p>
+  <p class="kicker">{% trans %}Security{% endtrans %}</p>
+  <h1>{% trans %}Built so that a mistake cannot cross companies{% endtrans %}</h1>
+  <p class="lede">{% trans %}Proofline runs code written by AI agents against your applications. Every layer is designed around that fact. The full threat model, with the test behind each control, is <a href="{{ repo }}/blob/main/docs/security.md">public</a>.{% endtrans %}</p>
 </header>
 <div class="controls">
-  <div class="card"><h2>Separated in the database</h2><p>Every table that holds a company's data carries its organization, and PostgreSQL itself refuses rows of another organization (row-level security). A query that forgot its filter still returns nothing; tests try exactly that.</p></div>
-  <div class="card"><h2>Only applications you own</h2><p>Before the first test, you prove the domain is yours with a DNS record or a file. Private and internal addresses are refused.</p></div>
-  <div class="card"><h2>A sealed sandbox</h2><p>Generated tests run in a throwaway container that can reach your application and nothing else. Without your permission they only read; a network guard records any other attempt.</p></div>
-  <div class="card"><h2>A person signs every decision</h2><p>Bug reports and test pull requests wait for a reviewer. The approval is signed over the exact text, and the filing step refuses anything changed after it.</p></div>
-  <div class="card"><h2>Your identity provider</h2><p>People sign in with their company account (Entra ID, Auth0, Okta and others). Roles limit who decides; sessions are server-side and end at sign-out.</p></div>
-  <div class="card"><h2>Secrets sealed per company</h2><p>Test accounts, tracker tokens and chat webhooks are encrypted with AES-256-GCM, bound to the organization, never shown back, and handed only to the step that needs them.</p></div>
-  <div class="card"><h2>An audit log you can export</h2><p>Sign-ins, changes and every decision, with who and when. Append-only in the database; CSV or JSON for your compliance team.</p></div>
-  <div class="card"><h2>Your data, your rules</h2><p>Stored in {{ region }}. Choose how long runs are kept; delete the organization at any time. The <a href="/legal/dpa">data processing agreement</a> lists the sub-processors.</p></div>
+  <div class="card"><h2>{% trans %}Separated in the database{% endtrans %}</h2><p>{% trans %}Every table that holds a company's data carries its organization, and PostgreSQL itself refuses rows of another organization (row-level security). A query that forgot its filter still returns nothing; tests try exactly that.{% endtrans %}</p></div>
+  <div class="card"><h2>{% trans %}Only applications you own{% endtrans %}</h2><p>{% trans %}Before the first test, you prove the domain is yours with a DNS record or a file. Private and internal addresses are refused.{% endtrans %}</p></div>
+  <div class="card"><h2>{% trans %}A sealed sandbox{% endtrans %}</h2><p>{% trans %}Generated tests run in a throwaway container that can reach your application and nothing else. Without your permission they only read; a network guard records any other attempt.{% endtrans %}</p></div>
+  <div class="card"><h2>{% trans %}A person signs every decision{% endtrans %}</h2><p>{% trans %}Bug reports and test pull requests wait for a reviewer. The approval is signed over the exact text, and the filing step refuses anything changed after it.{% endtrans %}</p></div>
+  <div class="card"><h2>{% trans %}Your identity provider{% endtrans %}</h2><p>{% trans %}People sign in with their company account (Entra ID, Auth0, Okta and others). Roles limit who decides; sessions are server-side and end at sign-out.{% endtrans %}</p></div>
+  <div class="card"><h2>{% trans %}Secrets sealed per company{% endtrans %}</h2><p>{% trans %}Test accounts, tracker tokens and chat webhooks are encrypted with AES-256-GCM, bound to the organization, never shown back, and handed only to the step that needs them.{% endtrans %}</p></div>
+  <div class="card"><h2>{% trans %}An audit log you can export{% endtrans %}</h2><p>{% trans %}Sign-ins, changes and every decision, with who and when. Append-only in the database; CSV or JSON for your compliance team.{% endtrans %}</p></div>
+  <div class="card"><h2>{% trans %}Your data, your rules{% endtrans %}</h2><p>{% trans %}Stored in {{ region }}. Choose how long runs are kept; delete the organization at any time. The <a href="/legal/dpa">data processing agreement</a> lists the sub-processors.{% endtrans %}</p></div>
 </div>
 <section class="block prose">
-  <h2>Reporting a vulnerability</h2>
-  <p>Please report it privately through <a href="{{ repo }}/security/advisories/new">GitHub's security advisories</a> for the project, not in a public issue.</p>
+  <h2>{% trans %}Reporting a vulnerability{% endtrans %}</h2>
+  <p>{% trans %}Please report it privately through <a href="{{ repo }}/security/advisories/new">GitHub's security advisories</a> for the project, not in a public issue.{% endtrans %}</p>
 </section>
 {% endblock %}

@@ -1,31 +1,31 @@
 {% extends "_site.html" %}
-{% block title %}Request a demo · Proofline{% endblock %}
+{% block title %}{% trans %}Request a demo · Proofline{% endtrans %}{% endblock %}
 {% block content %}
 <div class="demo">
   <header class="public-head">
-    <p class="kicker">Request a demo</p>
-    <h1>See Proofline on your own application</h1>
-    <p class="lede">Tell us about your team; we will run Proofline against your staging environment with you and walk through what it finds. Or <a href="/review/login">start free</a> with the sample shop right now.</p>
+    <p class="kicker">{% trans %}Request a demo{% endtrans %}</p>
+    <h1>{% trans %}See Proofline on your own application{% endtrans %}</h1>
+    <p class="lede">{% trans %}Tell us about your team; we will run Proofline against your staging environment with you and walk through what it finds. Or <a href="/review/login">start free</a> with the sample shop right now.{% endtrans %}</p>
   </header>
   {% if sent %}
-  <output class="notice">{{ icon("check") }}<span>Thank you, {{ sent }}. We will write to you soon.</span></output>
+  <output class="notice">{{ icon("check") }}<span>{% trans %}Thank you, {{ sent }}. We will write to you soon.{% endtrans %}</span></output>
   {% else %}
-  {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+  {% if error %}<div class="alert" role="alert">{{ icon("alert") }}<span>{{ say(error) }}</span></div>{% endif %}
   <form class="card form-grid" method="post" action="/demo">
     <div class="row">
-      <div class="field"><label for="d-name">Your name</label><input class="input" id="d-name" name="name" required maxlength="120" value="{{ value.name or '' }}" autocomplete="name"></div>
-      <div class="field"><label for="d-email">Work email</label><input class="input" id="d-email" name="email" type="email" required maxlength="254" value="{{ value.email or '' }}" autocomplete="email"></div>
+      <div class="field"><label for="d-name">{% trans %}Your name{% endtrans %}</label><input class="input" id="d-name" name="name" required maxlength="120" value="{{ value.name or '' }}" autocomplete="name"></div>
+      <div class="field"><label for="d-email">{% trans %}Work email{% endtrans %}</label><input class="input" id="d-email" name="email" type="email" required maxlength="254" value="{{ value.email or '' }}" autocomplete="email"></div>
     </div>
     <div class="row">
-      <div class="field"><label for="d-company">Company</label><input class="input" id="d-company" name="company" required maxlength="120" value="{{ value.company or '' }}" autocomplete="organization"></div>
-      <div class="field"><label for="d-size">Team size</label>
+      <div class="field"><label for="d-company">{% trans %}Company{% endtrans %}</label><input class="input" id="d-company" name="company" required maxlength="120" value="{{ value.company or '' }}" autocomplete="organization"></div>
+      <div class="field"><label for="d-size">{% trans %}Team size{% endtrans %}</label>
         <select class="input" id="d-size" name="team_size">{% for s in ["1-5", "6-20", "21-100", "100+"] %}<option{% if value.team_size == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
     </div>
-    <div class="field"><label for="d-msg">What would you like to test? <span class="quiet">(optional)</span></label><textarea class="input" id="d-msg" name="message" rows="4" maxlength="2000">{{ value.message or '' }}</textarea></div>
-    <div class="trap" aria-hidden="true"><label for="d-web">Leave this empty</label><input id="d-web" name="website" tabindex="-1" autocomplete="off"></div>
+    <div class="field"><label for="d-msg">{% trans %}What would you like to test? <span class="quiet">(optional)</span>{% endtrans %}</label><textarea class="input" id="d-msg" name="message" rows="4" maxlength="2000">{{ value.message or '' }}</textarea></div>
+    <div class="trap" aria-hidden="true"><label for="d-web">{% trans %}Leave this empty{% endtrans %}</label><input id="d-web" name="website" tabindex="-1" autocomplete="off"></div>
     {% if plan %}<input type="hidden" name="plan" value="{{ plan }}">{% endif %}
-    <p class="hint">We use these details only to answer you. See the <a href="/legal/dpa">data processing agreement</a>.</p>
-    <div class="actions"><button class="btn lg" type="submit"><span>Request a demo</span>{{ icon("arrow-right") }}</button></div>
+    <p class="hint">{% trans %}We use these details only to answer you. See the <a href="/legal/dpa">data processing agreement</a>.{% endtrans %}</p>
+    <div class="actions"><button class="btn lg" type="submit"><span>{% trans %}Request a demo{% endtrans %}</span>{{ icon("arrow-right") }}</button></div>
   </form>
   {% endif %}
 </div>

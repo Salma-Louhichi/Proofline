@@ -1,36 +1,36 @@
 {% extends "_site.html" %}
-{% block title %}Pricing · Proofline{% endblock %}
-{% block description %}Proofline plans: start free, then pay per team. Runs and model use are included; nothing is filed without a person's approval.{% endblock %}
+{% block title %}{% trans %}Pricing · Proofline{% endtrans %}{% endblock %}
+{% block description %}{% trans %}Proofline plans: start free, then pay per team. Runs and model use are included; nothing is filed without a person's approval.{% endtrans %}{% endblock %}
 {% block content %}
 <header class="public-head">
-  <p class="kicker">Pricing</p>
-  <h1>Start free. Pay when your team relies on it.</h1>
-  <p class="lede">Every plan includes the runs and the model use behind them: no surprise bill for tokens. Over a month's limit, runs simply wait for the next month or an upgrade.</p>
+  <p class="kicker">{% trans %}Pricing{% endtrans %}</p>
+  <h1>{% trans %}Start free. Pay when your team relies on it.{% endtrans %}</h1>
+  <p class="lede">{% trans %}Every plan includes the runs and the model use behind them: no surprise bill for tokens. Over a month's limit, runs simply wait for the next month or an upgrade.{% endtrans %}</p>
 </header>
 <div class="plans public-plans">
   {% for key, p in plans.items() %}
   <div class="card plan{% if key == 'team' %} current{% endif %}">
-    {% if key == "team" %}<span class="tag">Most teams</span>{% endif %}
+    {% if key == "team" %}<span class="tag">{% trans %}Most teams{% endtrans %}</span>{% endif %}
     <h2>{{ p.name }}</h2>
-    <p class="price">${{ p.price_usd }}<small> / month</small></p>
-    <p class="quiet">{{ p.pitch }}</p>
+    <p class="price">{% trans price=p.price_usd %}${{ price }}<small> / month</small>{% endtrans %}</p>
+    <p class="quiet">{{ say(p.pitch) }}</p>
     <ul>
-      <li>{{ "{:,}".format(p.runs) }} runs a month</li>
-      <li>${{ "%.0f"|format(p.model_usd) }} of model use included</li>
-      <li>{{ p.projects }} application{{ "" if p.projects == 1 else "s" }}, plus the sample</li>
-      <li>Every reviewer and viewer you need</li>
-      {% if key != "free" %}<li>Scheduled runs, GitHub, Jira or Linear, Slack or Teams</li>{% endif %}
-      {% if key == "business" %}<li>Audit log export and retention settings for compliance</li>{% endif %}
+      <li>{% trans runs=thousands(p.runs) %}{{ runs }} runs a month{% endtrans %}</li>
+      <li>{% trans usd="%.0f"|format(p.model_usd) %}${{ usd }} of model use included{% endtrans %}</li>
+      <li>{% trans n=p.projects %}{{ n }} application, plus the sample{% pluralize %}{{ n }} applications, plus the sample{% endtrans %}</li>
+      <li>{% trans %}Every reviewer and viewer you need{% endtrans %}</li>
+      {% if key != "free" %}<li>{% trans %}Scheduled runs, GitHub, Jira or Linear, Slack or Teams{% endtrans %}</li>{% endif %}
+      {% if key == "business" %}<li>{% trans %}Audit log export and retention settings for compliance{% endtrans %}</li>{% endif %}
     </ul>
-    <a class="btn{% if key != 'team' %} ghost{% endif %}" href="{{ '/review/login' if key == 'free' else '/demo?plan=' ~ key }}">{{ "Start free" if key == "free" else "Talk to us" }}</a>
+    <a class="btn{% if key != 'team' %} ghost{% endif %}" href="{{ '/review/login' if key == 'free' else '/demo?plan=' ~ key }}">{{ say("Start free" if key == "free" else "Talk to us") }}</a>
   </div>
   {% endfor %}
 </div>
 <section class="block faq" aria-labelledby="faq">
-  <h2 id="faq">Questions</h2>
-  <details><summary>What counts as a run?</summary><p>One pass of the agents over an application: plan, write, run, triage, report. Stories that did not change keep their tests, so a quiet nightly run costs little.</p></details>
-  <details><summary>What if we reach the limit?</summary><p>New runs wait until the first of the month, or until you upgrade. Running runs finish within their own budget. An owner can also set a lower monthly cap.</p></details>
-  <details><summary>Who can see our data?</summary><p>Only your organization: the database itself enforces it. Data stays in {{ region }}. See <a href="/security">Security</a> and the <a href="/legal/dpa">data processing agreement</a>.</p></details>
-  <details><summary>Can we cancel?</summary><p>Yes, from the billing portal at any time; the organization returns to the Free plan at the end of the period.</p></details>
+  <h2 id="faq">{% trans %}Questions{% endtrans %}</h2>
+  <details><summary>{% trans %}What counts as a run?{% endtrans %}</summary><p>{% trans %}One pass of the agents over an application: plan, write, run, triage, report. Stories that did not change keep their tests, so a quiet nightly run costs little.{% endtrans %}</p></details>
+  <details><summary>{% trans %}What if we reach the limit?{% endtrans %}</summary><p>{% trans %}New runs wait until the first of the month, or until you upgrade. Running runs finish within their own budget. An owner can also set a lower monthly cap.{% endtrans %}</p></details>
+  <details><summary>{% trans %}Who can see our data?{% endtrans %}</summary><p>{% trans %}Only your organization: the database itself enforces it. Data stays in {{ region }}. See <a href="/security">Security</a> and the <a href="/legal/dpa">data processing agreement</a>.{% endtrans %}</p></details>
+  <details><summary>{% trans %}Can we cancel?{% endtrans %}</summary><p>{% trans %}Yes, from the billing portal at any time; the organization returns to the Free plan at the end of the period.{% endtrans %}</p></details>
 </section>
 {% endblock %}
